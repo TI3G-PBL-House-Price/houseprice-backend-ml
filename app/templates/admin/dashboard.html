@@ -646,10 +646,10 @@
         new Chart(ctxModel, {
             type: 'bar',
             data: {
-                labels: modelLabels.length ? modelLabels : ({{ '["' + active_model.model_name + ' (' + active_model.version + ')"]' if active_model else '["Belum Ada Model"]' }}),
+                labels: modelLabels.length ? modelLabels : [{{ (active_model.model_name ~ ' (' ~ active_model.version ~ ')')|tojson if active_model else 'Belum Ada Model'|tojson }}],
                 datasets: [{
                     label: 'Koefisien Determinasi R² (%)',
-                    data: modelScores.length ? modelScores : ({{ '[' + ((active_model.r2_score * 100)|round(2)|string) + ']' if active_model else '[0]' }}),
+                    data: modelScores.length ? modelScores : [{{ (active_model.r2_score * 100)|round(2) if active_model else 0 }}],
                     backgroundColor: modelColors.length ? modelColors : ['#2563eb'],
                     borderRadius: 4,
                     barPercentage: 0.35
