@@ -63,7 +63,7 @@
                             <i class="fa-solid fa-user"></i>
                         </div>
                         <input id="identity" name="identity" type="text" autocomplete="username" required
-                            placeholder="admin_hanif atau hanif@houseprice.id"
+                            placeholder="Masukkan email atau username"
                             class="block w-full pl-9 pr-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition">
                     </div>
                 </div>
@@ -93,16 +93,6 @@
                     </button>
                 </div>
             </form>
-
-            <!-- Quick Credential Helper for Presentation Demo -->
-            <div class="mt-6 pt-5 border-t border-zinc-800 text-center">
-                <p class="text-xs text-zinc-400 mb-2.5">Kredensial Akun Administrator:</p>
-                <button type="button" onclick="fillDemoCredentials()"
-                    class="w-full inline-flex items-center justify-center space-x-2 py-2 px-3 rounded-lg border border-zinc-700/80 bg-zinc-800/80 hover:bg-zinc-700/80 text-xs text-zinc-300 hover:text-white font-mono transition">
-                    <i class="fa-solid fa-wand-magic-sparkles text-blue-400 text-xs"></i>
-                    <span>Isi Otomatis Kredensial Demo</span>
-                </button>
-            </div>
         </div>
 
         <p class="text-center text-xs text-zinc-400 mt-6">
@@ -123,11 +113,6 @@
                 eyeIcon.classList.remove('fa-eye-slash');
                 eyeIcon.classList.add('fa-eye');
             }
-        }
-
-        function fillDemoCredentials() {
-            document.getElementById('identity').value = 'admin_hanif';
-            document.getElementById('password').value = 'Admin123!';
         }
     </script>
 </body>

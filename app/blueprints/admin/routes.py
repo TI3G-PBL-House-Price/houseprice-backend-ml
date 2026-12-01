@@ -4,6 +4,7 @@ import uuid
 import time
 from functools import wraps
 from datetime import datetime, timezone
+import pandas as pd
 from werkzeug.utils import secure_filename
 from flask import (
     Blueprint,
@@ -28,6 +29,10 @@ from app.models import (
 )
 from app.services.ml_service import MLService
 from app.services.dataset_service import DatasetService
+from app.services.training_service import TrainingService
+import logging
+
+logger = logging.getLogger(__name__)
 
 admin_bp = Blueprint("admin", __name__, template_folder="../templates")
 
@@ -127,12 +132,40 @@ def logout():
 @admin_login_required
 def dashboard():
     admin_id = session.get("admin_id")
-    admin_user = Admin.query.get(uuid.UUID(admin_id)) if admin_id else Admin.query.first()
+    admin_user = db.session.get(Admin, uuid.UUID(admin_id)) if admin_id else Admin.query.first()
     
     active_model = MLModel.query.filter_by(is_active=True).first()
     all_models = MLModel.query.order_by(MLModel.is_active.desc(), MLModel.r2_score.desc()).all()
-    dataset = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).first()
     all_datasets = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).all()
+
+    # Selaraskan dataset yang tampil dengan model yang sedang aktif
+    dataset = None
+    if active_model:
+        ver_slug = active_model.version.replace(".", "_")
+        eval_file = os.path.join(current_app.root_path, "..", "models_artefacts", f"hasil_xgb_{ver_slug}.pkl")
+        if not os.path.exists(eval_file):
+            eval_file = os.path.join(current_app.root_path, "..", "models_artefacts", "hasil_xgb.pkl")
+        target_dataset_name = None
+        if os.path.exists(eval_file):
+            try:
+                import joblib
+                ev = joblib.load(eval_file)
+                target_dataset_name = ev.get("Dataset_File")
+            except Exception:
+                pass
+
+        if not target_dataset_name:
+            if active_model.version in ["v1.0.0", "v1.0"]:
+                target_dataset_name = "jakarta_house_v3.csv"
+            elif os.path.exists(os.path.join(current_app.root_path, "..", "uploads", "datasets", "jakarta_house_master.csv")):
+                target_dataset_name = "jakarta_house_master.csv"
+            else:
+                target_dataset_name = "jakarta_house_v3.csv"
+
+        dataset = DatasetMetadata.query.filter_by(file_name=target_dataset_name).first()
+
+    if not dataset:
+        dataset = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).first()
     prediction_logs = PredictionLog.query.order_by(PredictionLog.created_at.desc()).limit(15).all()
     audit_logs = SystemAuditLog.query.order_by(SystemAuditLog.created_at.desc()).limit(10).all()
     market_stats = MarketStatistic.query.filter(MarketStatistic.district.is_(None)).all()
@@ -143,7 +176,16 @@ def dashboard():
     
     # Hitung rata-rata latensi
     avg_latency_query = db.session.query(db.func.avg(PredictionLog.latency_ms)).scalar()
-    avg_latency = round(float(avg_latency_query), 1) if avg_latency_query else 118.0
+    avg_latency = round(float(avg_latency_query), 1) if avg_latency_query else 0.0
+    total_tables = len(db.metadata.tables)
+
+    # Susun daftar unik kota/wilayah dari master locations
+    cities = []
+    seen_cities = set()
+    for loc in all_locations:
+        if loc.city and loc.city not in seen_cities:
+            seen_cities.add(loc.city)
+            cities.append(loc.city)
 
     # FR-WEB-03: Pratinjau struktur tabular 10 baris pertama
     preview_headers = ["price", "bed", "bath", "carport", "surface_area", "building_area", "district", "city"]
@@ -191,8 +233,10 @@ def dashboard():
         prediction_logs=prediction_logs,
         audit_logs=audit_logs,
         market_stats=market_stats,
+        cities=cities,
         total_predictions=total_predictions,
         total_locations=total_locations,
+        total_tables=total_tables,
         avg_latency=avg_latency,
         all_locations=all_locations,
     )
@@ -267,12 +311,42 @@ def upload_dataset():
         db.session.add(audit)
         db.session.commit()
 
-        flash(
-            f"Dataset '{filename}' berhasil diunggah ({total_records:,} baris data, "
-            f"{total_locations} wilayah, {total_market_records} statistik pasar, "
-            f"{file_size_bytes/1024:.1f} KB) dengan rasio latih/uji {split_ratio}.",
-            "success",
-        )
+        # Otomatis gabungkan data baru dengan data lama & latih model baru
+        try:
+            new_model, eval_data = TrainingService.train_model(
+                dataset_path=file_path,
+                split_ratio=split_ratio,
+                admin_id=admin_uuid,
+                activate_immediately=False,
+            )
+            r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
+            mae_val = eval_data["Testing"].get("Mean absolute error", 0)
+            mae_formatted = f"Rp {mae_val:,.0f}".replace(",", ".")
+            counts = eval_data.get("counts", {})
+            base_cnt = counts.get("base_count", 0)
+            added_cnt = counts.get("added_count", total_records)
+            tot_cnt = counts.get("total_count", eval_data.get("Total_Dataset_Rows", total_records))
+
+            if added_cnt > 0 and base_cnt > 0:
+                flash(
+                    f"Dataset '{filename}' ({total_records:,} baris) berhasil diunggah dan digabungkan dengan dataset lama ({base_cnt:,} baris). "
+                    f"Model baru {new_model.version} berhasil dilatih dari total {tot_cnt:,} data (R²={r2_pct}%, MAE={mae_formatted}). "
+                    f"Silakan tinjau di tab 'Model Registry' untuk mengaktifkannya.",
+                    "success",
+                )
+            else:
+                flash(
+                    f"Dataset '{filename}' ({total_records:,} baris) berhasil diunggah DAN model baru {new_model.version} "
+                    f"berhasil dilatih (R²={r2_pct}%, MAE={mae_formatted}). "
+                    f"Silakan tinjau di tab 'Model Registry' untuk mengaktifkannya.",
+                    "success",
+                )
+        except Exception as train_err:
+            logger.warning(f"Gagal melakukan auto-retraining: {train_err}")
+            flash(
+                f"Dataset '{filename}' berhasil diunggah ({total_records:,} baris data, {total_locations} wilayah), namun pelatihan model otomatis gagal: {str(train_err)}",
+                "warning",
+            )
     except ValueError as e:
         db.session.rollback()
         if os.path.exists(file_path):
@@ -292,8 +366,14 @@ def upload_dataset():
 def quick_predict():
     """Simulasi inferensi langsung dari dashboard untuk demonstrasi fungsional."""
     start_time = time.time()
-    city = request.form.get("city", "Jakarta Barat").strip()
-    district = request.form.get("district", "Citra Garden").strip()
+    city = request.form.get("city", "").strip()
+    district = request.form.get("district", "").strip()
+
+    if not city or not district:
+        first_loc = MasterLocation.query.first()
+        if first_loc:
+            city = city or first_loc.city
+            district = district or first_loc.district
     
     try:
         surface_area = float(request.form.get("surface_area", 120.0))
@@ -353,37 +433,57 @@ def quick_predict():
 @admin_bp.route("/retrain", methods=["POST"])
 @admin_login_required
 def retrain():
-    """Simulasi pemicu pelatihan ulang model ML."""
+    """Eksekusi pelatihan ulang model ML menggunakan dataset terbaru."""
     admin_id = session.get("admin_id")
-    if admin_id:
-        try:
-            audit = SystemAuditLog(
-                id=uuid.uuid4(),
-                admin_id=uuid.UUID(admin_id),
-                action_type="RETRAIN_TRIGGER",
-                module_name="ML_PIPELINE",
-                description="Pemicu pelatihan ulang model (Retraining) menggunakan dataset properti terbaru",
-                ip_address=request.remote_addr or "127.0.0.1",
-                user_agent=request.user_agent.string if request.user_agent else "Browser",
-                created_at=datetime.now(timezone.utc),
-            )
-            db.session.add(audit)
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
+    admin_uuid = uuid.UUID(admin_id) if admin_id else Admin.query.first().id
+    payload = request.get_json(silent=True) if request.is_json else None
+    if isinstance(payload, dict):
+        split_ratio = str(payload.get("split_ratio", "80:20"))
+        activate_raw = payload.get("activate", False)
+        activate = activate_raw if isinstance(activate_raw, bool) else str(activate_raw).lower() in ["true", "1", "yes"]
+    else:
+        split_ratio = request.form.get("split_ratio", "80:20")
+        activate = request.form.get("activate", "false").lower() in ["true", "1", "yes"]
 
-    if request.is_json:
-        return jsonify({
-            "status": "accepted",
-            "message": "Proses pelatihan ulang model berhasil dijadwalkan di latar belakang",
-            "data": {
-                "task_id": str(uuid.uuid4()),
-                "status": "QUEUED",
-                "estimated_duration_seconds": 45
-            }
-        }), 202
+    try:
+        new_model, eval_data = TrainingService.train_model(
+            split_ratio=split_ratio,
+            admin_id=admin_uuid,
+            activate_immediately=activate,
+        )
+        r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
+        mae_val = eval_data["Testing"]["Mean absolute error"]
+        rmse_val = eval_data["Testing"]["Root mean squared error"]
+        status_note = "LANGSUNG DIAKTIFKAN" if activate else "STANDBY (siap diaktifkan di tab Model Registry)"
+        msg = (
+            f"Pelatihan ulang model sukses! Model {new_model.version} berhasil dibuat "
+            f"(R²={r2_pct}%, MAE={mae_val:.4f}, RMSE={rmse_val:.4f}) — Status: {status_note}."
+        )
 
-    flash("Proses pelatihan ulang model (Retraining pipeline) berhasil dipicu di latar belakang.", "info")
+        if request.is_json:
+            return jsonify({
+                "status": "success",
+                "message": msg,
+                "data": {
+                    "model_id": str(new_model.id),
+                    "version": new_model.version,
+                    "r2_score": float(new_model.r2_score),
+                    "mae_score": float(new_model.mae_score),
+                    "rmse_score": float(new_model.rmse_score),
+                    "is_active": new_model.is_active,
+                }
+            }), 201
+
+        flash(msg, "success")
+    except Exception as e:
+        logger.error(f"Gagal mengeksekusi retraining model: {e}")
+        if request.is_json:
+            return jsonify({
+                "status": "error",
+                "message": f"Gagal melatih model: {str(e)}"
+            }), 500
+        flash(f"Gagal melakukan pelatihan ulang model: {str(e)}", "danger")
+
     return redirect(url_for("admin.dashboard"))
 
 
@@ -391,13 +491,15 @@ def retrain():
 @admin_login_required
 def switch_model(model_id):
     """Mengubah status model aktif produksi."""
-    target_model = MLModel.query.get(model_id)
+    target_model = db.session.get(MLModel, model_id)
     if not target_model:
         flash("Model ML tidak ditemukan pada registri.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     try:
+        # Nonaktifkan model lain terlebih dahulu dengan flush agar tidak melanggar partial unique index idx_ml_models_active
         MLModel.query.update({MLModel.is_active: False})
+        db.session.flush()
         target_model.is_active = True
 
         admin_id = session.get("admin_id")
@@ -415,9 +517,156 @@ def switch_model(model_id):
             db.session.add(audit)
 
         db.session.commit()
+
+        # Salin file spesifik model ini ke house_price_xgb_model.pkl jika ada
+        if target_model.model_file_path:
+            src = os.path.normpath(os.path.join(current_app.root_path, "..", target_model.model_file_path))
+            dst = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts", "house_price_xgb_model.pkl"))
+            if os.path.exists(src) and src != dst:
+                import shutil
+                shutil.copy2(src, dst)
+
+        # Salin juga hasil_xgb_{version}.pkl ke hasil_xgb.pkl jika ada
+        ver_slug = target_model.version.replace(".", "_")
+        eval_src = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts", f"hasil_xgb_{ver_slug}.pkl"))
+        eval_dst = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts", "hasil_xgb.pkl"))
+        if os.path.exists(eval_src):
+            import shutil
+            shutil.copy2(eval_src, eval_dst)
+
+        # Invalidate in-memory cache agar model baru langsung termuat pada inferensi berikutnya
+        MLService.reset_cache()
+
         flash(f"Model aktif berhasil dialihkan ke: {target_model.model_name} ({target_model.version}).", "success")
     except Exception as e:
         db.session.rollback()
         flash(f"Gagal mengalihkan model produksi: {str(e)}", "danger")
+
+    return redirect(url_for("admin.dashboard"))
+
+
+@admin_bp.route("/delete-model/<uuid:model_id>", methods=["POST"])
+@admin_login_required
+def delete_model(model_id):
+    """Menghapus model ML non-utama dan membersihkan artefak serta dataset terkait (Opsi B)."""
+    target_model = db.session.get(MLModel, model_id)
+    if not target_model:
+        flash("Model ML tidak ditemukan pada registri.", "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    if target_model.version in ["v1.0.0", "v1.0"]:
+        flash("Model utama (v1.0.0) tidak dapat dihapus demi menjaga stabilitas sistem.", "warning")
+        return redirect(url_for("admin.dashboard"))
+
+    if target_model.is_active:
+        flash("Model yang sedang aktif tidak dapat dihapus. Silakan alihkan ke model lain terlebih dahulu.", "warning")
+        return redirect(url_for("admin.dashboard"))
+
+    model_version = target_model.version
+    model_name = target_model.model_name
+
+    try:
+        ver_slug = model_version.replace(".", "_")
+        artefact_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts"))
+        upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
+
+        # 1. Cari dataset yang terkait dengan model ini dari file evaluasi
+        dataset_to_clean = None
+        eval_file = os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl")
+        if os.path.exists(eval_file):
+            try:
+                import joblib
+                ev = joblib.load(eval_file)
+                dataset_to_clean = ev.get("Dataset_File")
+            except Exception:
+                pass
+
+        # 2. Hapus berkas biner model .pkl dan hasil_xgb_{ver_slug}.pkl
+        files_to_remove = [
+            eval_file,
+            os.path.join(artefact_dir, f"house_price_xgb_{ver_slug}.pkl"),
+        ]
+        if target_model.model_file_path:
+            specific_path = os.path.normpath(os.path.join(current_app.root_path, "..", target_model.model_file_path))
+            if specific_path not in files_to_remove:
+                files_to_remove.append(specific_path)
+
+        for fpath in files_to_remove:
+            if os.path.exists(fpath) and os.path.basename(fpath) not in ["house_price_xgb_model.pkl", "hasil_xgb.pkl"]:
+                try:
+                    os.remove(fpath)
+                except OSError as err:
+                    logger.warning(f"Gagal menghapus berkas artefak {fpath}: {err}")
+
+        # 3. Hapus berkas dataset tambahan terkait jika bukan berkas bawaan utama
+        if dataset_to_clean and dataset_to_clean not in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]:
+            dataset_path = os.path.join(upload_dir, dataset_to_clean)
+            if os.path.exists(dataset_path):
+                try:
+                    os.remove(dataset_path)
+                except OSError as err:
+                    logger.warning(f"Gagal menghapus berkas dataset {dataset_path}: {err}")
+
+            meta = DatasetMetadata.query.filter_by(file_name=dataset_to_clean).first()
+            if meta:
+                db.session.delete(meta)
+
+        # 4. Rebuild atau bersihkan jakarta_house_master.csv
+        master_csv_path = os.path.join(upload_dir, "jakarta_house_master.csv")
+        base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
+
+        remaining_datasets = DatasetMetadata.query.filter(
+            DatasetMetadata.file_name != "jakarta_house_v3.csv",
+            DatasetMetadata.file_name != "jakarta_house_master.csv",
+            DatasetMetadata.file_name != (dataset_to_clean or "")
+        ).all()
+
+        if remaining_datasets:
+            try:
+                dfs = []
+                if os.path.exists(base_v3_path):
+                    dfs.append(pd.read_csv(base_v3_path))
+                for rem in remaining_datasets:
+                    rem_path = os.path.normpath(os.path.join(current_app.root_path, "..", rem.file_path))
+                    if os.path.exists(rem_path):
+                        dfs.append(pd.read_csv(rem_path))
+                if dfs:
+                    rebuilt_df = pd.concat(dfs, ignore_index=True)
+                    rebuilt_df.to_csv(master_csv_path, index=False)
+            except Exception as e:
+                logger.warning(f"Gagal merebuild master dataset: {e}")
+        else:
+            if os.path.exists(master_csv_path):
+                try:
+                    os.remove(master_csv_path)
+                except OSError:
+                    pass
+
+        # 5. Hapus record MLModel dari basis data
+        db.session.delete(target_model)
+
+        # 6. Catat Jejak Audit (SystemAuditLog)
+        admin_id = session.get("admin_id")
+        if admin_id:
+            audit = SystemAuditLog(
+                id=uuid.uuid4(),
+                admin_id=uuid.UUID(admin_id),
+                action_type="MODEL_DELETE",
+                module_name="ML_REGISTRY",
+                description=f"Menghapus model {model_name} ({model_version}) beserta artefak biner dan dataset terkait (Opsi B)",
+                ip_address=request.remote_addr or "127.0.0.1",
+                user_agent=request.user_agent.string if request.user_agent else "Browser",
+                created_at=datetime.now(timezone.utc),
+            )
+            db.session.add(audit)
+
+        db.session.commit()
+        MLService.reset_cache()
+
+        flash(f"Model {model_name} ({model_version}) beserta artefak dan data terkait berhasil dihapus.", "success")
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Gagal menghapus model {model_version}: {e}")
+        flash(f"Gagal menghapus model: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
