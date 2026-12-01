@@ -116,53 +116,62 @@ def seed_database():
                 "Tabel lokasi & statistik pasar dikosongkan — unggah via Web Admin."
             )
 
-        # 4. SEED ML MODELS (Metrik & Arsitektur Dibaca Dinamis dari Berkas Model v2)
-        model_path = os.path.join(app.root_path, "..", "models_artefacts", "house_price_xgb_model.pkl")
-        eval_path = os.path.join(app.root_path, "..", "models_artefacts", "hasil_xgb.pkl")
-
-        if os.path.exists(eval_path) and os.path.exists(model_path):
-            eval_data = joblib.load(eval_path)
-            algorithm_type = eval_data.get("Model", "XGBoost + GridSearchCV")
-            testing_metrics = eval_data.get("Testing", {})
-            r2_score = float(testing_metrics.get("R2", 0.8893))
-            mae_score = float(testing_metrics.get("Mean absolute error", 0.2466))
-            rmse_score_val = testing_metrics.get("Root mean squared error", 0.3639)
-            # Tangani tipe numpy float64
-            rmse_score = float(rmse_score_val) if hasattr(rmse_score_val, '__float__') else float(rmse_score_val)
-
-            loaded_model = joblib.load(model_path)
-            if hasattr(loaded_model, "steps") and loaded_model.steps:
-                estimator_obj = loaded_model.steps[-1][1]
-                model_name = f"{estimator_obj.__class__.__name__} (Tuned)"
-            else:
-                model_name = f"{loaded_model.__class__.__name__} (Tuned)"
-        else:
-            algorithm_type = "XGBoost + GridSearchCV"
-            model_name = "XGBRegressor (Tuned)"
-            r2_score = 0.8893
-            mae_score = 0.2466
-            rmse_score = 0.3639
-
+        # 4. SEED ML MODELS (Latih & Evaluasi Langsung dari Dataset Riil)
+        from app.services.training_service import TrainingService
         MLModel.query.delete()
-        active_model = MLModel(
-            id=uuid.uuid4(),
-            model_name=model_name,
-            version="v2.0.0",
-            model_file_path="models_artefacts/house_price_xgb_model.pkl",
-            algorithm_type=algorithm_type,
-            r2_score=round(r2_score, 4),
-            mae_score=round(mae_score, 4),
-            rmse_score=round(rmse_score, 4),
-            is_active=True,
-            trained_by=admin.id,
-            created_at=datetime.now(timezone.utc),
-        )
-        db.session.add(active_model)
         db.session.commit()
-        print(
-            f"  [OK] Registri model ML aktif ({model_name} v2.0.0, "
-            f"R2={r2_score:.4f}, MAE={mae_score:.4f}, RMSE={rmse_score:.4f})."
-        )
+
+        if os.path.exists(dataset_path):
+            print("  [INFO] Melatih model dan menghitung metrik evaluasi langsung dari dataset...")
+            active_model, eval_data = TrainingService.train_model(
+                dataset_path=dataset_path,
+                split_ratio="80:20",
+                admin_id=admin.id,
+                activate_immediately=True,
+            )
+            print(
+                f"  [OK] Model aktif dievaluasi langsung ({active_model.model_name} {active_model.version}, "
+                f"R2={active_model.r2_score:.4f}, MAE=Rp {active_model.mae_score:,.2f}, RMSE=Rp {active_model.rmse_score:,.2f})."
+            )
+        else:
+            model_path = os.path.join(app.root_path, "..", "models_artefacts", "house_price_xgb_model.pkl")
+            eval_path = os.path.join(app.root_path, "..", "models_artefacts", "hasil_xgb.pkl")
+
+            if os.path.exists(eval_path) and os.path.exists(model_path):
+                eval_data = joblib.load(eval_path)
+                algorithm_type = eval_data.get("Model", "XGBoost + GridSearchCV")
+                testing_metrics = eval_data.get("Testing", {})
+                r2_score = float(testing_metrics.get("R2", 0.8893))
+                mae_score = float(testing_metrics.get("Mean absolute error", 0.2466))
+                rmse_score_val = testing_metrics.get("Root mean squared error", 0.3639)
+                rmse_score = float(rmse_score_val) if hasattr(rmse_score_val, '__float__') else float(rmse_score_val)
+                model_name = "XGBRegressor (Utama)"
+            else:
+                algorithm_type = "XGBoost + GridSearchCV"
+                model_name = "XGBRegressor (Utama)"
+                r2_score = 0.8893
+                mae_score = 0.2466
+                rmse_score = 0.3639
+
+            active_model = MLModel(
+                id=uuid.uuid4(),
+                model_name=model_name,
+                version="v1.0.0",
+                model_file_path="models_artefacts/house_price_xgb_model.pkl",
+                algorithm_type=algorithm_type,
+                r2_score=round(r2_score, 4),
+                mae_score=round(mae_score, 4),
+                rmse_score=round(rmse_score, 4),
+                is_active=True,
+                trained_by=admin.id,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.session.add(active_model)
+            db.session.commit()
+            print(
+                f"  [OK] Registri model ML aktif ({model_name} {active_model.version}, "
+                f"R2={r2_score:.4f}, MAE={mae_score:.4f}, RMSE={rmse_score:.4f})."
+            )
 
         # 5. PEMBERSIHAN DATA LOG & AKUN SEMENTARA
         PredictionLog.query.delete()

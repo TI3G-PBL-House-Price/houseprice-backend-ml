@@ -60,7 +60,7 @@
                         <span>API ONLINE</span>
                     </span>
                     <span class="text-zinc-700">|</span>
-                    <span class="text-zinc-400">Model: <strong class="text-zinc-200">{{ active_model.model_name if active_model else 'XGBRegressor (Tuned)' }} ({{ active_model.version if active_model else 'v1.0.0' }})</strong></span>
+                    <span class="text-zinc-400">Model: <strong class="text-zinc-200">{{ active_model.model_name if active_model else 'XGBRegressor (Utama)' }} ({{ active_model.version if active_model else 'v1.0.0' }})</strong></span>
                     <span class="text-zinc-700">|</span>
                     <span class="text-zinc-400">DB: <span class="text-zinc-300">PostgreSQL 15</span></span>
                 </div>
@@ -99,24 +99,10 @@
             {% endif %}
         {% endwith %}
 
-        <!-- PAGE HEADER & ACTION TOOLBAR -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-zinc-800">
-            <div>
-                <h1 class="text-lg font-bold text-white tracking-tight">Konsol Evaluasi & Telemetri Model ML</h1>
-                <p class="text-xs text-zinc-400">Monitoring metrik regresi inferensi harga properti DKI Jakarta dan integrasi REST API</p>
-            </div>
-            <div class="flex items-center space-x-2.5">
-                <form action="{{ url_for('admin.retrain') }}" method="POST">
-                    <button type="submit" class="text-xs bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700/80 px-3 py-1.5 rounded font-mono font-medium transition flex items-center space-x-1.5">
-                        <i class="fa-solid fa-arrows-rotate text-xs"></i>
-                        <span>Retrain Trigger</span>
-                    </button>
-                </form>
-                <a href="#live-workbench" class="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded font-medium transition flex items-center space-x-1.5 shadow-sm">
-                    <i class="fa-solid fa-play text-xs"></i>
-                    <span>Uji Coba Inferensi</span>
-                </a>
-            </div>
+        <!-- PAGE HEADER -->
+        <div class="pb-2 border-b border-zinc-800">
+            <h1 class="text-lg font-bold text-white tracking-tight">Konsol Evaluasi & Telemetri Model ML</h1>
+            <p class="text-xs text-zinc-400">Monitoring metrik regresi inferensi harga properti dan integrasi REST API</p>
         </div>
 
         <!-- 4 ESSENTIAL METRIC CARDS -->
@@ -129,11 +115,11 @@
                 </div>
                 <div class="mt-2.5">
                     <div class="flex items-baseline space-x-2 font-mono">
-                        <span class="text-2xl font-bold text-white">{{ (active_model.r2_score * 100)|round(2) if active_model else '82.72' }}%</span>
-                        <span class="text-xs text-zinc-400">({{ active_model.r2_score if active_model else '0.8272' }})</span>
+                        <span class="text-2xl font-bold text-white">{% if active_model %}{{ (active_model.r2_score * 100)|round(2) }}%{% else %}-{% endif %}</span>
+                        <span class="text-xs text-zinc-400">({% if active_model %}{{ active_model.r2_score }}{% else %}-{% endif %})</span>
                     </div>
                     <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        Algoritma: {{ active_model.model_name if active_model else 'XGBRegressor (Tuned)' }}
+                        Algoritma: {{ active_model.model_name if active_model else '-' }}
                     </p>
                 </div>
             </div>
@@ -146,10 +132,30 @@
                 </div>
                 <div class="mt-2.5">
                     <div class="flex items-baseline space-x-2 font-mono">
-                        <span class="text-xl font-bold text-white">Rp 1,06 Miliar</span>
+                        {% if active_model and active_model.mae_score %}
+                            {% if active_model.mae_score >= 1000000000 %}
+                                <span class="text-xl font-bold text-white">Rp {{ (active_model.mae_score / 1000000000)|round(2) }} Miliar</span>
+                            {% elif active_model.mae_score >= 1000000 %}
+                                <span class="text-xl font-bold text-white">Rp {{ (active_model.mae_score / 1000000)|round(2) }} Juta</span>
+                            {% else %}
+                                <span class="text-xl font-bold text-white">{{ active_model.mae_score }}</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="text-xl font-bold text-white">-</span>
+                        {% endif %}
                     </div>
                     <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        RMSE: Rp 1,81 Miliar
+                        {% if active_model and active_model.rmse_score %}
+                            {% if active_model.rmse_score >= 1000000000 %}
+                                RMSE: Rp {{ (active_model.rmse_score / 1000000000)|round(2) }} Miliar
+                            {% elif active_model.rmse_score >= 1000000 %}
+                                RMSE: Rp {{ (active_model.rmse_score / 1000000)|round(2) }} Juta
+                            {% else %}
+                                RMSE: {{ active_model.rmse_score }}
+                            {% endif %}
+                        {% else %}
+                            RMSE: -
+                        {% endif %}
                     </p>
                 </div>
             </div>
@@ -183,7 +189,7 @@
                         <span class="text-xs text-zinc-400">baris</span>
                     </div>
                     <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        {{ total_locations }} Wilayah • 9 Tabel Relasional
+                        {{ total_locations }} Wilayah • {{ total_tables if total_tables else 9 }} Tabel Relasional
                     </p>
                 </div>
             </div>
@@ -209,7 +215,7 @@
             <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
                 <div class="flex items-center justify-between mb-3 pb-2 border-b border-zinc-800 text-xs">
                     <div>
-                        <span class="font-semibold text-zinc-200">Statistik Harga Properti per Wilayah DKI</span>
+                        <span class="font-semibold text-zinc-200">Statistik Harga Properti per Wilayah</span>
                         <p class="text-[11px] text-zinc-400">Rata-rata nilai transaksi properti per meter persegi (m²)</p>
                     </div>
                     <span class="text-[10px] text-zinc-400 font-mono bg-zinc-800 px-2 py-0.5 rounded">Juta Rp / m²</span>
@@ -239,13 +245,11 @@
 
             <form action="{{ url_for('admin.quick_predict') }}" method="POST" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 pt-1">
                 <div class="col-span-2">
-                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">Kota Administrasi</label>
+                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">Kota / Wilayah</label>
                     <select name="city" id="citySelect" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-blue-500">
-                        <option value="Jakarta Selatan" selected>Jakarta Selatan</option>
-                        <option value="Jakarta Barat">Jakarta Barat</option>
-                        <option value="Jakarta Pusat">Jakarta Pusat</option>
-                        <option value="Jakarta Timur">Jakarta Timur</option>
-                        <option value="Jakarta Utara">Jakarta Utara</option>
+                        {% for c in cities %}
+                            <option value="{{ c }}" {% if loop.first %}selected{% endif %}>{{ c }}</option>
+                        {% endfor %}
                     </select>
                 </div>
 
@@ -255,7 +259,7 @@
                         <input type="text" 
                                name="district" 
                                id="districtInput" 
-                               value="Tebet" 
+                               value="{{ all_locations[0].district if all_locations else '' }}" 
                                autocomplete="off" 
                                placeholder="Cari atau pilih kecamatan..." 
                                class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 pr-8 text-zinc-200 focus:outline-none focus:border-blue-500" 
@@ -389,8 +393,20 @@
                             <td class="py-3 text-zinc-400 text-[11px]">{{ m.version }}</td>
                             <td class="py-3 text-zinc-400">{{ m.algorithm_type }}</td>
                             <td class="py-3 font-bold text-emerald-400">{{ (m.r2_score * 100)|round(2) }}% ({{ m.r2_score }})</td>
-                            <td class="py-3 text-[11px]">Rp {{ "{:,.2f}".format(m.mae_score) }}</td>
-                            <td class="py-3 text-[11px] text-zinc-400">Rp {{ "{:,.2f}".format(m.rmse_score) }}</td>
+                            <td class="py-3 text-[11px]">
+                                {% if m.mae_score >= 1000000 %}
+                                    Rp {{ "{:,.0f}".format(m.mae_score) }}
+                                {% else %}
+                                    {{ m.mae_score }}
+                                {% endif %}
+                            </td>
+                            <td class="py-3 text-[11px] text-zinc-400">
+                                {% if m.rmse_score >= 1000000 %}
+                                    Rp {{ "{:,.0f}".format(m.rmse_score) }}
+                                {% else %}
+                                    {{ m.rmse_score }}
+                                {% endif %}
+                            </td>
                             <td class="py-3">
                                 {% if m.is_active %}
                                     <span class="inline-flex items-center space-x-1 bg-emerald-950/60 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded text-[10px] font-semibold">
@@ -402,15 +418,25 @@
                                 {% endif %}
                             </td>
                             <td class="py-3">
-                                {% if not m.is_active %}
-                                    <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST">
-                                        <button type="submit" class="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-600 px-2.5 py-1 rounded transition">
-                                            Aktifkan
-                                        </button>
-                                    </form>
-                                {% else %}
-                                    <span class="text-[11px] text-zinc-500 italic">Terpilih</span>
-                                {% endif %}
+                                <div class="flex items-center space-x-2">
+                                    {% if not m.is_active %}
+                                        <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST">
+                                            <button type="submit" class="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-600 px-2.5 py-1 rounded transition">
+                                                Aktifkan
+                                            </button>
+                                        </form>
+                                        {% if m.version not in ['v1.0.0', 'v1.0'] %}
+                                        <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus model {{ m.version }} beserta artefak dan data terkait?')">
+                                            <button type="submit" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model dan dataset terkait">
+                                                <i class="fa-solid fa-trash-can text-[10px]"></i>
+                                                <span>Hapus</span>
+                                            </button>
+                                        </form>
+                                        {% endif %}
+                                    {% else %}
+                                        <span class="text-[11px] text-zinc-500 italic">Terpilih</span>
+                                    {% endif %}
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
@@ -423,7 +449,7 @@
                 <table class="w-full text-left border-collapse text-xs">
                     <thead>
                         <tr class="text-[11px] uppercase text-zinc-400 border-b border-zinc-800 font-mono">
-                            <th class="pb-2.5 font-medium">Kota Administrasi</th>
+                            <th class="pb-2.5 font-medium">Kota / Wilayah</th>
                             <th class="pb-2.5 font-medium">Rata-Rata Harga (Rp)</th>
                             <th class="pb-2.5 font-medium">Rata-Rata Harga / m²</th>
                             <th class="pb-2.5 font-medium">Rata-Rata Luas Tanah</th>
@@ -490,21 +516,13 @@
                             <span class="font-bold">UNGGAH DATASET CSV (FR-WEB-03)</span>
                         </div>
                         <p class="text-xs text-zinc-400 mb-4 font-sans">
-                            Unggah berkas properti baru (misal: <code class="text-zinc-300 bg-zinc-800 px-1 py-0.5 rounded">jakarta_house.csv</code>) untuk memperbarui data latih dan memicu retraining model.
+                            Unggah berkas properti baru (misal: <code class="text-zinc-300 bg-zinc-800 px-1 py-0.5 rounded">dataset_properti.csv</code>) untuk memperbarui data latih dan memicu retraining model.
                         </p>
                         <form action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-4 text-xs font-mono">
                             <div>
                                 <label class="block text-zinc-400 mb-1.5 font-sans">Pilih Berkas (.csv):</label>
                                 <input type="file" name="dataset_file" accept=".csv" required
                                        class="w-full text-zinc-300 bg-zinc-900 border border-zinc-700 rounded-lg p-2 file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700 cursor-pointer">
-                            </div>
-                            <div>
-                                <label class="block text-zinc-400 mb-1.5 font-sans">Rasio Train-Test Split:</label>
-                                <select name="split_ratio" class="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-zinc-200 focus:outline-none focus:border-blue-500">
-                                    <option value="80:20" selected>80% Latih : 20% Uji (Standar)</option>
-                                    <option value="70:30">70% Latih : 30% Uji</option>
-                                    <option value="85:15">85% Latih : 15% Uji</option>
-                                </select>
                             </div>
                             <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
                                 <i class="fa-solid fa-file-import"></i>
@@ -547,17 +565,6 @@
                             {% else %}
                             <p class="text-zinc-400 text-xs italic mt-4">Belum ada dataset yang diunggah.</p>
                             {% endif %}
-                        </div>
-
-                        <!-- Info Retrain Callout -->
-                        <div class="mt-4 p-3 bg-zinc-900/80 border border-zinc-800 rounded-lg flex items-center justify-between">
-                            <span class="text-[11px] text-zinc-400 font-sans">Ingin memperbarui model ML dengan dataset ini?</span>
-                            <form action="{{ url_for('admin.retrain') }}" method="POST">
-                                <button type="submit" class="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 px-3 py-1.5 rounded transition flex items-center space-x-1.5 font-sans">
-                                    <i class="fa-solid fa-arrows-rotate text-blue-400 text-[11px]"></i>
-                                    <span>Picu Retraining</span>
-                                </button>
-                            </form>
                         </div>
                     </div>
                 </div>
@@ -639,10 +646,10 @@
         new Chart(ctxModel, {
             type: 'bar',
             data: {
-                labels: modelLabels.length ? modelLabels : ['{{ active_model.model_name if active_model else "XGBRegressor (Tuned)" }} ({{ active_model.version if active_model else "v1.0.0" }})'],
+                labels: modelLabels.length ? modelLabels : ({{ '["' + active_model.model_name + ' (' + active_model.version + ')"]' if active_model else '["Belum Ada Model"]' }}),
                 datasets: [{
                     label: 'Koefisien Determinasi R² (%)',
-                    data: modelScores.length ? modelScores : [{{ (active_model.r2_score * 100)|round(2) if active_model else 83.08 }}],
+                    data: modelScores.length ? modelScores : ({{ '[' + ((active_model.r2_score * 100)|round(2)|string) + ']' if active_model else '[0]' }}),
                     backgroundColor: modelColors.length ? modelColors : ['#2563eb'],
                     borderRadius: 4,
                     barPercentage: 0.35
@@ -771,7 +778,7 @@
 
         function openDistrictDropdown() {
             if (!districtDropdown) return;
-            renderDistrictDropdown(districtInput.value === 'Tebet' ? '' : districtInput.value);
+            renderDistrictDropdown(districtInput.value.trim());
             districtDropdown.classList.remove('hidden');
             if (districtChevron) districtChevron.classList.add('rotate-180');
         }
@@ -807,7 +814,9 @@
             citySelect.addEventListener('change', () => {
                 const districts = getDistrictsForCity(citySelect.value);
                 if (districts.length > 0) {
-                    districtInput.value = districts.includes('Tebet') ? 'Tebet' : districts[0];
+                    districtInput.value = districts[0];
+                } else {
+                    districtInput.value = '';
                 }
                 renderDistrictDropdown('');
             });

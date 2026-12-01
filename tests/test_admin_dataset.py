@@ -157,3 +157,88 @@ def test_admin_upload_dataset_unauthorized(client):
     assert response.status_code == 302
     assert "/admin/login" in response.headers["Location"]
 
+
+def test_admin_retrain_model_flow(client, app):
+    """Memverifikasi pemicu pelatihan ulang model (retrain) dan switch model."""
+    login_admin(client)
+
+    # 1. Trigger retrain via JSON API
+    response = client.post("/admin/retrain", json={"split_ratio": "80:20"})
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert json_data["status"] == "success"
+    assert "version" in json_data["data"]
+    assert json_data["data"]["r2_score"] > 0
+    new_model_id = json_data["data"]["model_id"]
+
+    # 2. Switch model to the new model
+    switch_res = client.post(f"/admin/switch-model/{new_model_id}", follow_redirects=True)
+    assert switch_res.status_code == 200
+    html = switch_res.get_data(as_text=True)
+    assert "Model aktif berhasil dialihkan" in html
+
+    # 3. Clean up the retrained model via delete-model endpoint
+    with app.app_context():
+        from app.models.ml import MLModel
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        v1_id = str(v1_model.id)
+
+    switch_back = client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+    assert switch_back.status_code == 200
+    assert "Model aktif berhasil dialihkan" in switch_back.get_data(as_text=True)
+
+    del_res = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert del_res.status_code == 200
+    assert "berhasil dihapus" in del_res.get_data(as_text=True)
+
+
+def test_admin_delete_model_flow(client, app):
+    """Memverifikasi penghapusan model ML (Opsi B): proteksi model utama, proteksi model aktif, dan sukses hapus model standby."""
+    login_admin(client)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        assert v1_model is not None
+        v1_id = str(v1_model.id)
+
+    # 1. Coba hapus model v1.0.0 (Harus ditolak karena model utama)
+    res_del_v1 = client.post(f"/admin/delete-model/{v1_id}", follow_redirects=True)
+    assert res_del_v1.status_code == 200
+    html_v1 = res_del_v1.get_data(as_text=True)
+    assert "Model utama (v1.0.0) tidak dapat dihapus" in html_v1
+
+    # 2. Retrain model baru
+    res_retrain = client.post("/admin/retrain", json={"split_ratio": "80:20"})
+    assert res_retrain.status_code == 201
+    retrain_data = res_retrain.get_json()
+    new_model_id = retrain_data["data"]["model_id"]
+
+    # 3. Switch ke model baru agar aktif
+    client.post(f"/admin/switch-model/{new_model_id}", follow_redirects=True)
+
+    # 4. Coba hapus model baru saat sedang aktif (Harus ditolak)
+    res_del_active = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert res_del_active.status_code == 200
+    html_active = res_del_active.get_data(as_text=True)
+    assert "Model yang sedang aktif tidak dapat dihapus" in html_active
+
+    # 5. Switch kembali ke v1.0.0
+    client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+
+    # 6. Hapus model baru saat berstatus standby (Harus sukses)
+    res_del_success = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert res_del_success.status_code == 200
+    html_success = res_del_success.get_data(as_text=True)
+    assert "berhasil dihapus" in html_success
+
+    # 7. Verifikasi di database model sudah hilang
+    with app.app_context():
+        from app.models.ml import MLModel
+        from app.models.log import SystemAuditLog
+        deleted = db.session.get(MLModel, uuid.UUID(new_model_id))
+        assert deleted is None
+        audit = SystemAuditLog.query.filter_by(action_type="MODEL_DELETE").first()
+        assert audit is not None
+
+

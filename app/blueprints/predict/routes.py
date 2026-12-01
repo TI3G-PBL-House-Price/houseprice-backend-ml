@@ -32,7 +32,7 @@ def predict_price(current_user):
     # Validasi city & district
     city = payload.get("city")
     if not city or not isinstance(city, str) or not city.strip():
-        details.append("Field 'city' wajib diisi dengan nama kota administrasi yang valid")
+        details.append("Field 'city' wajib diisi dengan nama kota/wilayah yang valid")
     else:
         city = city.strip()
 
@@ -120,7 +120,7 @@ def predict_price(current_user):
                 },
                 "model_info": {
                     "version": model_info.get("version", "v1.0.0"),
-                    "algorithm": model_info.get("algorithm", "XGBoost Regressor (Tuned)")
+                    "algorithm": model_info.get("algorithm", "XGBRegressor (Utama)")
                 },
                 "performance": {
                     "latency_ms": latency_ms

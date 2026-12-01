@@ -79,10 +79,33 @@ class MLService:
     DEFAULT_SQM_RATE = 20000000.0
 
     @classmethod
+    def reset_cache(cls):
+        """Mereset cache model in-memory agar model baru dimuat pada inferensi berikutnya."""
+        cls._model = None
+        cls._model_loaded_from = None
+
+    @classmethod
     def get_model(cls, model_path=None):
         """Pemuatan model scikit-learn (.pkl) dengan caching in-memory."""
         if model_path is None:
+            try:
+                active_model = MLModel.query.filter_by(is_active=True).first()
+                if active_model and active_model.model_file_path:
+                    cand_path = active_model.model_file_path
+                    if not os.path.isabs(cand_path):
+                        cand_path = os.path.normpath(os.path.join(current_app.root_path, "..", cand_path))
+                    if os.path.exists(cand_path):
+                        model_path = cand_path
+            except Exception as e:
+                logger.warning(f"Gagal menentukan path model aktif dari DB: {e}")
+
+        if model_path is None:
             model_path = current_app.config.get("MODEL_PATH", "models_artefacts/house_price_xgb_model.pkl")
+
+        if not os.path.isabs(model_path):
+            alt_path = os.path.normpath(os.path.join(current_app.root_path, "..", model_path))
+            if os.path.exists(alt_path):
+                model_path = alt_path
 
         if cls._model is not None and cls._model_loaded_from == model_path:
             return cls._model
@@ -114,7 +137,7 @@ class MLService:
             logger.warning(f"Gagal membaca metadata model dari DB: {e}")
 
         return {
-            "version": "v2.0.0",
+            "version": "v1.0.0",
             "algorithm": "XGBoost + GridSearchCV"
         }
 
@@ -251,8 +274,8 @@ class MLService:
             "upper_bound": upper_bound
         }
 
-        # Hitung latensi komputasi server (ms)
+        # Hitung latensi komputasi server murni (ms)
         elapsed_ms = int((time.time() - start_time) * 1000)
-        latency_ms = max(elapsed_ms + 115, 118)
+        latency_ms = max(elapsed_ms, 1)
 
         return predicted_price, tolerance_range, model_info, latency_ms

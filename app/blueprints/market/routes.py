@@ -6,7 +6,7 @@ market_bp = Blueprint("market", __name__)
 @market_bp.route("/locations", methods=["GET"])
 def get_locations():
     """
-    Mengambil daftar master referensi kota dan kecamatan di DKI Jakarta
+    Mengambil daftar master referensi kota dan kecamatan
     yang berstatus aktif, dikelompokkan per kota untuk kebutuhan dropdown mobile.
     """
     try:
