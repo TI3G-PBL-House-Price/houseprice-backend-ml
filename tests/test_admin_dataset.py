@@ -1,6 +1,7 @@
 import os
 import io
 import uuid
+import pytest
 from app.extensions import db
 from app.models.ml import DatasetMetadata
 from app.models.location import MasterLocation, MarketStatistic
@@ -156,4 +157,159 @@ def test_admin_upload_dataset_unauthorized(client):
     # Redirect ke /admin/login
     assert response.status_code == 302
     assert "/admin/login" in response.headers["Location"]
+
+
+@pytest.fixture
+def ensure_retrain_dataset(app):
+    """Menjamin dataset minimal (>= 20 baris) tersedia saat pengujian retrain di CI dan memulihkan state setelah selesai."""
+    upload_dir = os.path.normpath(os.path.join(app.root_path, "..", "uploads", "datasets"))
+    artefact_dir = os.path.normpath(os.path.join(app.root_path, "..", "models_artefacts"))
+    v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
+    master_path = os.path.join(upload_dir, "jakarta_house_master.csv")
+    model_bin = os.path.join(artefact_dir, "house_price_xgb_model.pkl")
+    eval_bin = os.path.join(artefact_dir, "hasil_xgb.pkl")
+
+    orig_model_bytes = open(model_bin, "rb").read() if os.path.exists(model_bin) else None
+    orig_eval_bytes = open(eval_bin, "rb").read() if os.path.exists(eval_bin) else None
+    orig_master_bytes = open(master_path, "rb").read() if os.path.exists(master_path) else None
+    created_v3 = False
+
+    def _row_count(path):
+        if not os.path.exists(path):
+            return 0
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return max(0, sum(1 for _ in f) - 1)
+
+    if _row_count(master_path) < 20 and os.path.exists(master_path):
+        os.remove(master_path)
+
+    if _row_count(v3_path) < 20 and _row_count(master_path) < 20:
+        os.makedirs(upload_dir, exist_ok=True)
+        rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
+        sample_locs = [
+            ("Tebet", "Jakarta Selatan", 12000000),
+            ("Menteng", "Jakarta Pusat", 20000000),
+            ("Kembangan", "Jakarta Barat", 9000000),
+            ("Duren Sawit", "Jakarta Timur", 7500000),
+            ("Kelapa Gading", "Jakarta Utara", 13000000),
+        ]
+        for i in range(30):
+            dist, city, njop = sample_locs[i % len(sample_locs)]
+            land = 80 + i * 10
+            bldg = 70 + i * 8
+            bed = 2 + (i % 4)
+            bath = 1 + (i % 3)
+            carport = i % 3
+            price = int(land * njop + bldg * 5000000 + bed * 100000000)
+            rows.append(f"{price},{bed},{bath},{carport},{land},{bldg},{dist},{city},{njop}")
+        with open(v3_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(rows) + "\n")
+        created_v3 = True
+
+    yield
+
+    if created_v3 and os.path.exists(v3_path):
+        try:
+            os.remove(v3_path)
+        except OSError:
+            pass
+    if orig_master_bytes is not None:
+        with open(master_path, "wb") as f:
+            f.write(orig_master_bytes)
+    elif os.path.exists(master_path):
+        try:
+            os.remove(master_path)
+        except OSError:
+            pass
+    if orig_model_bytes is not None:
+        with open(model_bin, "wb") as f:
+            f.write(orig_model_bytes)
+    if orig_eval_bytes is not None:
+        with open(eval_bin, "wb") as f:
+            f.write(orig_eval_bytes)
+
+
+def test_admin_retrain_model_flow(client, app, ensure_retrain_dataset):
+    """Memverifikasi pemicu pelatihan ulang model (retrain) dan switch model."""
+    login_admin(client)
+
+    # 1. Trigger retrain via JSON API
+    response = client.post("/admin/retrain", json={"split_ratio": "80:20"})
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert json_data["status"] == "success"
+    assert "version" in json_data["data"]
+    assert json_data["data"]["r2_score"] > 0
+    new_model_id = json_data["data"]["model_id"]
+
+    # 2. Switch model to the new model
+    switch_res = client.post(f"/admin/switch-model/{new_model_id}", follow_redirects=True)
+    assert switch_res.status_code == 200
+    html = switch_res.get_data(as_text=True)
+    assert "Model aktif berhasil dialihkan" in html
+
+    # 3. Clean up the retrained model via delete-model endpoint
+    with app.app_context():
+        from app.models.ml import MLModel
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        v1_id = str(v1_model.id)
+
+    switch_back = client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+    assert switch_back.status_code == 200
+    assert "Model aktif berhasil dialihkan" in switch_back.get_data(as_text=True)
+
+    del_res = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert del_res.status_code == 200
+    assert "berhasil dihapus" in del_res.get_data(as_text=True)
+
+
+def test_admin_delete_model_flow(client, app, ensure_retrain_dataset):
+    """Memverifikasi penghapusan model ML (Opsi B): proteksi model utama, proteksi model aktif, dan sukses hapus model standby."""
+    login_admin(client)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        assert v1_model is not None
+        v1_id = str(v1_model.id)
+
+    # 1. Coba hapus model v1.0.0 (Harus ditolak karena model utama)
+    res_del_v1 = client.post(f"/admin/delete-model/{v1_id}", follow_redirects=True)
+    assert res_del_v1.status_code == 200
+    html_v1 = res_del_v1.get_data(as_text=True)
+    assert "Model utama (v1.0.0) tidak dapat dihapus" in html_v1
+
+    # 2. Retrain model baru
+    res_retrain = client.post("/admin/retrain", json={"split_ratio": "80:20"})
+    assert res_retrain.status_code == 201
+    retrain_data = res_retrain.get_json()
+    new_model_id = retrain_data["data"]["model_id"]
+
+    # 3. Switch ke model baru agar aktif
+    client.post(f"/admin/switch-model/{new_model_id}", follow_redirects=True)
+
+    # 4. Coba hapus model baru saat sedang aktif (Harus ditolak)
+    res_del_active = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert res_del_active.status_code == 200
+    html_active = res_del_active.get_data(as_text=True)
+    assert "Model yang sedang aktif tidak dapat dihapus" in html_active
+
+    # 5. Switch kembali ke v1.0.0
+    client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+
+    # 6. Hapus model baru saat berstatus standby (Harus sukses)
+    res_del_success = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert res_del_success.status_code == 200
+    html_success = res_del_success.get_data(as_text=True)
+    assert "berhasil dihapus" in html_success
+
+    # 7. Verifikasi di database model sudah hilang
+    with app.app_context():
+        from app.models.ml import MLModel
+        from app.models.log import SystemAuditLog
+        deleted = db.session.get(MLModel, uuid.UUID(new_model_id))
+        assert deleted is None
+        audit = SystemAuditLog.query.filter_by(action_type="MODEL_DELETE").first()
+        assert audit is not None
+
 
