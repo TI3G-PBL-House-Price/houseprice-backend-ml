@@ -436,8 +436,14 @@ def retrain():
     """Eksekusi pelatihan ulang model ML menggunakan dataset terbaru."""
     admin_id = session.get("admin_id")
     admin_uuid = uuid.UUID(admin_id) if admin_id else Admin.query.first().id
-    split_ratio = request.form.get("split_ratio", "80:20")
-    activate = request.form.get("activate", "false").lower() in ["true", "1", "yes"]
+    payload = request.get_json(silent=True) if request.is_json else None
+    if isinstance(payload, dict):
+        split_ratio = str(payload.get("split_ratio", "80:20"))
+        activate_raw = payload.get("activate", False)
+        activate = activate_raw if isinstance(activate_raw, bool) else str(activate_raw).lower() in ["true", "1", "yes"]
+    else:
+        split_ratio = request.form.get("split_ratio", "80:20")
+        activate = request.form.get("activate", "false").lower() in ["true", "1", "yes"]
 
     try:
         new_model, eval_data = TrainingService.train_model(
@@ -617,14 +623,16 @@ def delete_model(model_id):
 
         if remaining_datasets:
             try:
-                base_df = pd.read_csv(base_v3_path)
-                dfs = [base_df]
+                dfs = []
+                if os.path.exists(base_v3_path):
+                    dfs.append(pd.read_csv(base_v3_path))
                 for rem in remaining_datasets:
                     rem_path = os.path.normpath(os.path.join(current_app.root_path, "..", rem.file_path))
                     if os.path.exists(rem_path):
                         dfs.append(pd.read_csv(rem_path))
-                rebuilt_df = pd.concat(dfs, ignore_index=True)
-                rebuilt_df.to_csv(master_csv_path, index=False)
+                if dfs:
+                    rebuilt_df = pd.concat(dfs, ignore_index=True)
+                    rebuilt_df.to_csv(master_csv_path, index=False)
             except Exception as e:
                 logger.warning(f"Gagal merebuild master dataset: {e}")
         else:

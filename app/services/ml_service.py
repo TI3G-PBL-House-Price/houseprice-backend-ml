@@ -68,6 +68,7 @@ _NJOP_DEFAULT = 7000000.0
 class MLService:
     _model = None
     _model_loaded_from = None
+    _model_mtime = None
 
     BASE_SQM_RATES = {
         "Jakarta Pusat": 28000000.0,
@@ -83,6 +84,7 @@ class MLService:
         """Mereset cache model in-memory agar model baru dimuat pada inferensi berikutnya."""
         cls._model = None
         cls._model_loaded_from = None
+        cls._model_mtime = None
 
     @classmethod
     def get_model(cls, model_path=None):
@@ -107,19 +109,26 @@ class MLService:
             if os.path.exists(alt_path):
                 model_path = alt_path
 
-        if cls._model is not None and cls._model_loaded_from == model_path:
-            return cls._model
-
         if os.path.exists(model_path):
+            current_mtime = os.path.getmtime(model_path)
+            if (
+                cls._model is not None
+                and cls._model_loaded_from == model_path
+                and cls._model_mtime == current_mtime
+            ):
+                return cls._model
+
             try:
                 import joblib
                 cls._model = joblib.load(model_path)
                 cls._model_loaded_from = model_path
+                cls._model_mtime = current_mtime
                 logger.info(f"Model ML berhasil dimuat dari: {model_path}")
                 return cls._model
             except Exception as e:
                 logger.error(f"Gagal memuat artefak model ML dari {model_path}: {e}")
                 cls._model = None
+                cls._model_mtime = None
                 return None
         return None
 
