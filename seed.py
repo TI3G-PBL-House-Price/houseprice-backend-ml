@@ -31,22 +31,33 @@ def seed_database():
     with app.app_context():
         print("[SEED] Memulai inisialisasi sektor inti basis data HousePrice...")
 
-        # 1. SEED ADMINS (Login Resmi)
-        admin = Admin.query.filter_by(email="hanif@houseprice.id").first()
-        if not admin:
-            admin = Admin(
-                id=uuid.uuid4(),
-                username="admin_hanif",
-                email="hanif@houseprice.id",
-                password_hash=bcrypt.generate_password_hash("Admin123!", rounds=12).decode("utf-8"),
-                full_name="Abdul Rahman Hanif Darmawan",
-                is_active=True,
-            )
-            db.session.add(admin)
-            db.session.commit()
-            print("  [OK] Admin default (admin_hanif) diverifikasi.")
-        else:
-            print("  [INFO] Admin default sudah ada.")
+        # 1. SEED ADMINS (Login Resmi Tim)
+        official_admins = [
+            ("admin_hanif", "hanif@houseprice.id", "Abdul Rahman Hanif Darmawan"),
+            ("admin_nuril", "nuril@houseprice.id", "Muhammad Nuril Huda"),
+            ("admin_abidau", "abidau@houseprice.id", "Naufal Abid Aurizky"),
+            ("admin_pingka", "pingka@houseprice.id", "Nurfinka Lailasari"),
+            ("admin_jasmine", "jasmine@houseprice.id", "Jasmine Nasywa Nabilah"),
+        ]
+        admin = None
+        for username, email, full_name in official_admins:
+            existing_admin = Admin.query.filter(
+                (Admin.email == email) | (Admin.username == username)
+            ).first()
+            if not existing_admin:
+                existing_admin = Admin(
+                    id=uuid.uuid4(),
+                    username=username,
+                    email=email,
+                    password_hash=bcrypt.generate_password_hash("Admin123!", rounds=12).decode("utf-8"),
+                    full_name=full_name,
+                    is_active=True,
+                )
+                db.session.add(existing_admin)
+            if email == "hanif@houseprice.id":
+                admin = existing_admin
+        db.session.commit()
+        print(f"  [OK] {len(official_admins)} akun admin resmi berhasil diverifikasi.")
 
         # 2. SEED USERS (Mobile Users Resmi)
         official_users = [

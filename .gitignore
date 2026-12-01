@@ -27,6 +27,7 @@ uploads/*
 !uploads/datasets/
 uploads/datasets/*
 !uploads/datasets/.gitkeep
+!uploads/datasets/jakarta_house_v3.csv
 
 # Deployment & IDE
 .vscode/
