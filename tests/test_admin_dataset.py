@@ -161,7 +161,7 @@ def test_admin_upload_dataset_unauthorized(client):
 
 @pytest.fixture
 def ensure_retrain_dataset(app):
-    """Menjamin dataset minimal tersedia di uploads/datasets/ saat pengujian retrain di CI dan memulihkan artefak setelah selesai."""
+    """Menjamin dataset minimal (>= 20 baris) tersedia saat pengujian retrain di CI dan memulihkan state setelah selesai."""
     upload_dir = os.path.normpath(os.path.join(app.root_path, "..", "uploads", "datasets"))
     artefact_dir = os.path.normpath(os.path.join(app.root_path, "..", "models_artefacts"))
     v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
@@ -171,10 +171,19 @@ def ensure_retrain_dataset(app):
 
     orig_model_bytes = open(model_bin, "rb").read() if os.path.exists(model_bin) else None
     orig_eval_bytes = open(eval_bin, "rb").read() if os.path.exists(eval_bin) else None
+    orig_master_bytes = open(master_path, "rb").read() if os.path.exists(master_path) else None
     created_v3 = False
-    had_master = os.path.exists(master_path)
 
-    if not os.path.exists(v3_path) and not had_master:
+    def _row_count(path):
+        if not os.path.exists(path):
+            return 0
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return max(0, sum(1 for _ in f) - 1)
+
+    if _row_count(master_path) < 20 and os.path.exists(master_path):
+        os.remove(master_path)
+
+    if _row_count(v3_path) < 20 and _row_count(master_path) < 20:
         os.makedirs(upload_dir, exist_ok=True)
         rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
         sample_locs = [
@@ -204,7 +213,10 @@ def ensure_retrain_dataset(app):
             os.remove(v3_path)
         except OSError:
             pass
-    if not had_master and os.path.exists(master_path):
+    if orig_master_bytes is not None:
+        with open(master_path, "wb") as f:
+            f.write(orig_master_bytes)
+    elif os.path.exists(master_path):
         try:
             os.remove(master_path)
         except OSError:
