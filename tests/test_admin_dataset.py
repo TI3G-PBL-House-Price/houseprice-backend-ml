@@ -1,6 +1,7 @@
 import os
 import io
 import uuid
+import pytest
 from app.extensions import db
 from app.models.ml import DatasetMetadata
 from app.models.location import MasterLocation, MarketStatistic
@@ -158,7 +159,65 @@ def test_admin_upload_dataset_unauthorized(client):
     assert "/admin/login" in response.headers["Location"]
 
 
-def test_admin_retrain_model_flow(client, app):
+@pytest.fixture
+def ensure_retrain_dataset(app):
+    """Menjamin dataset minimal tersedia di uploads/datasets/ saat pengujian retrain di CI dan memulihkan artefak setelah selesai."""
+    upload_dir = os.path.normpath(os.path.join(app.root_path, "..", "uploads", "datasets"))
+    artefact_dir = os.path.normpath(os.path.join(app.root_path, "..", "models_artefacts"))
+    v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
+    master_path = os.path.join(upload_dir, "jakarta_house_master.csv")
+    model_bin = os.path.join(artefact_dir, "house_price_xgb_model.pkl")
+    eval_bin = os.path.join(artefact_dir, "hasil_xgb.pkl")
+
+    orig_model_bytes = open(model_bin, "rb").read() if os.path.exists(model_bin) else None
+    orig_eval_bytes = open(eval_bin, "rb").read() if os.path.exists(eval_bin) else None
+    created_v3 = False
+    had_master = os.path.exists(master_path)
+
+    if not os.path.exists(v3_path) and not had_master:
+        os.makedirs(upload_dir, exist_ok=True)
+        rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
+        sample_locs = [
+            ("Tebet", "Jakarta Selatan", 12000000),
+            ("Menteng", "Jakarta Pusat", 20000000),
+            ("Kembangan", "Jakarta Barat", 9000000),
+            ("Duren Sawit", "Jakarta Timur", 7500000),
+            ("Kelapa Gading", "Jakarta Utara", 13000000),
+        ]
+        for i in range(30):
+            dist, city, njop = sample_locs[i % len(sample_locs)]
+            land = 80 + i * 10
+            bldg = 70 + i * 8
+            bed = 2 + (i % 4)
+            bath = 1 + (i % 3)
+            carport = i % 3
+            price = int(land * njop + bldg * 5000000 + bed * 100000000)
+            rows.append(f"{price},{bed},{bath},{carport},{land},{bldg},{dist},{city},{njop}")
+        with open(v3_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(rows) + "\n")
+        created_v3 = True
+
+    yield
+
+    if created_v3 and os.path.exists(v3_path):
+        try:
+            os.remove(v3_path)
+        except OSError:
+            pass
+    if not had_master and os.path.exists(master_path):
+        try:
+            os.remove(master_path)
+        except OSError:
+            pass
+    if orig_model_bytes is not None:
+        with open(model_bin, "wb") as f:
+            f.write(orig_model_bytes)
+    if orig_eval_bytes is not None:
+        with open(eval_bin, "wb") as f:
+            f.write(orig_eval_bytes)
+
+
+def test_admin_retrain_model_flow(client, app, ensure_retrain_dataset):
     """Memverifikasi pemicu pelatihan ulang model (retrain) dan switch model."""
     login_admin(client)
 
@@ -192,7 +251,7 @@ def test_admin_retrain_model_flow(client, app):
     assert "berhasil dihapus" in del_res.get_data(as_text=True)
 
 
-def test_admin_delete_model_flow(client, app):
+def test_admin_delete_model_flow(client, app, ensure_retrain_dataset):
     """Memverifikasi penghapusan model ML (Opsi B): proteksi model utama, proteksi model aktif, dan sukses hapus model standby."""
     login_admin(client)
 
