@@ -133,6 +133,18 @@ class TrainingService:
                 pass
         return 0
 
+    @staticmethod
+    def _should_persist_master(master_path: str, base_v3_path: str, new_dataset_path: str | None, has_new_dataset: bool, combined_df: pd.DataFrame) -> bool:
+        """Menentukan apakah dataset hasil gabungan perlu disimpan ke berkas master baru."""
+        is_base_v3 = os.path.abspath(master_path) == os.path.abspath(base_v3_path)
+        is_same_as_new = bool(new_dataset_path and os.path.abspath(master_path) == os.path.abspath(new_dataset_path))
+        return (
+            not combined_df.empty
+            and not is_base_v3
+            and not is_same_as_new
+            and (has_new_dataset or not os.path.exists(master_path))
+        )
+
     @classmethod
     def get_or_combine_dataset(
         cls,
@@ -140,25 +152,30 @@ class TrainingService:
         base_dataset_path: str = None,
         target_version: str = None,
         base_model=None,
+        combine_with_base: bool = True,
+        persist_combined: bool = True,
     ) -> tuple[pd.DataFrame, int, int, str, int, int, int]:
         """
-        Menggabungkan dataset acuan dari model yang dipilih (Data Lama) dengan dataset baru (Data Baru).
-        Menghasilkan berkas gabungan bernama `<namadataawal>+<databaru>.csv`.
+        Menggabungkan dataset acuan dari model yang dipilih (Data Lama) dengan dataset baru (Data Baru),
+        atau hanya memakai dataset baru saja bila combine_with_base=False.
         """
         upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
         os.makedirs(upload_dir, exist_ok=True)
         base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
 
-        if base_model is None:
-            base_model = MLModel.query.filter_by(is_active=True).first()
-
-        # 1. Tentukan berkas acuan data lama dari model aktif/terpilih
-        if base_dataset_path and os.path.exists(base_dataset_path):
-            base_file = base_dataset_path
+        if not combine_with_base and new_dataset_path:
+            base_file = None
         else:
-            base_file = cls.resolve_model_dataset_path(base_model)
-            if not base_file and os.path.exists(base_v3_path):
-                base_file = base_v3_path
+            if base_model is None:
+                base_model = MLModel.query.filter_by(is_active=True).first()
+
+            # 1. Tentukan berkas acuan data lama dari model aktif/terpilih
+            if base_dataset_path and os.path.exists(base_dataset_path):
+                base_file = base_dataset_path
+            else:
+                base_file = cls.resolve_model_dataset_path(base_model)
+                if not base_file and os.path.exists(base_v3_path):
+                    base_file = base_v3_path
 
         column_map = {
             "surface_area": "land_area",
@@ -195,8 +212,16 @@ class TrainingService:
         if new_dataset_path and os.path.exists(new_dataset_path):
             abs_new_path = os.path.abspath(new_dataset_path)
             abs_base_path = os.path.abspath(base_file) if base_file else ""
+            same_path_or_bytes = abs_new_path == abs_base_path
+            if not same_path_or_bytes and base_file and os.path.exists(base_file):
+                try:
+                    if os.path.getsize(new_dataset_path) == os.path.getsize(base_file):
+                        with open(new_dataset_path, "rb") as f_new, open(base_file, "rb") as f_base:
+                            same_path_or_bytes = f_new.read() == f_base.read()
+                except OSError:
+                    pass
 
-            if abs_new_path == abs_base_path:
+            if same_path_or_bytes:
                 combined_df = df_base.copy()
                 added_count = 0
             else:
@@ -241,12 +266,9 @@ class TrainingService:
 
         master_path = os.path.join(upload_dir, master_filename)
 
-        # 4. Simpan akumulasi terbaru ke berkas gabungan hanya bila ada file baru (jangan pernah timpa jakarta_house_v3.csv)
-        is_base_v3 = os.path.abspath(master_path) == os.path.abspath(base_v3_path)
-        if (
-            not combined_df.empty
-            and not is_base_v3
-            and (has_new_dataset or not os.path.exists(master_path))
+        # 4. Simpan akumulasi terbaru ke berkas gabungan hanya jika diminta (train_model menulis setelah validasi & fit sukses)
+        if persist_combined and cls._should_persist_master(
+            master_path, base_v3_path, new_dataset_path, has_new_dataset, combined_df
         ):
             try:
                 combined_df.to_csv(master_path, index=False)
@@ -264,23 +286,28 @@ class TrainingService:
         admin_id=None,
         activate_immediately=False,
         base_dataset_path=None,
+        combine_with_base: bool = True,
     ):
         """
         Melatih ulang model Machine Learning (XGBoost Regressor Pipeline)
-        menggunakan gabungan dataset model aktif + data baru yang diunggah,
+        menggunakan gabungan dataset model aktif + data baru (atau hanya data baru bila combine_with_base=False),
         mengkalkulasi metrik evaluasi riil (R2, MAE, RMSE),
         menyimpan artefak biner .pkl, dan mendaftarkan model baru ke tabel ml_models.
         """
-        # 1. Tentukan versi berikutnya lalu gabungkan dataset model terpilih + dataset baru
+        # 1. Tentukan versi berikutnya lalu siapkan dataset latih (belum menulis ke disk sebelum lolos validasi & training)
         new_version = cls._generate_next_version()
         df, base_count, added_count, master_path, raw_base_count, raw_new_count, raw_total_count = cls.get_or_combine_dataset(
             new_dataset_path=dataset_path,
             base_dataset_path=base_dataset_path,
             target_version=new_version,
+            combine_with_base=combine_with_base,
+            persist_combined=False,
         )
 
         if df.empty:
             raise FileNotFoundError("Dataset CSV tidak ditemukan untuk pelatihan model.")
+
+        raw_combined_for_save = df.copy()
 
         logger.info(
             f"[TRAINING] Memulai pelatihan model. Data lama: {base_count} baris, "
@@ -430,6 +457,19 @@ class TrainingService:
         default_eval_filename = "hasil_xgb.pkl"
         default_model_path = os.path.join(artefact_dir, default_model_filename)
         default_eval_path = os.path.join(artefact_dir, default_eval_filename)
+
+        # Simpan berkas gabungan ke disk hanya setelah model selesai dilatih dan lolos seluruh validasi
+        upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
+        base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
+        has_new_file = bool(dataset_path and added_count > 0) or bool(
+            dataset_path and os.path.basename(master_path) != os.path.basename(dataset_path)
+        )
+        if cls._should_persist_master(master_path, base_v3_path, dataset_path, has_new_file, raw_combined_for_save):
+            try:
+                raw_combined_for_save.to_csv(master_path, index=False)
+                logger.info(f"[TRAINING] Dataset gabungan disimpan di {master_path}: {len(raw_combined_for_save)} baris bersih ({raw_total_count} mentah).")
+            except Exception as e:
+                logger.warning(f"[TRAINING] Gagal menyimpan {master_path}: {e}")
 
         # Simpan ke berkas model spesifik versi (jangan pernah timpa file utama v1.0.0 bila sudah ada)
         joblib.dump(model_pipeline, version_model_path)

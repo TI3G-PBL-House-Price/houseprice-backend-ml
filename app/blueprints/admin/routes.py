@@ -1,7 +1,10 @@
 import os
+import re
 import csv
 import uuid
 import time
+import shutil
+import tempfile
 from functools import wraps
 from datetime import datetime, timezone
 import pandas as pd
@@ -134,6 +137,83 @@ def logout():
     return redirect(url_for("admin.login"))
 
 
+def _get_datasets_used_by_models(exclude_model_id=None) -> set:
+    """Mengumpulkan nama berkas dataset yang masih direferensikan oleh model selain model tertentu."""
+    artefact_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts"))
+    used = set()
+    query = MLModel.query
+    if exclude_model_id is not None:
+        query = query.filter(MLModel.id != exclude_model_id)
+    for model in query.all():
+        slug = model.version.replace(".", "_")
+        ev_path = os.path.join(artefact_dir, f"hasil_xgb_{slug}.pkl")
+        if os.path.exists(ev_path):
+            try:
+                import joblib
+                ev = joblib.load(ev_path)
+                if ev.get("Dataset_File"):
+                    used.add(ev["Dataset_File"])
+            except Exception:
+                pass
+    return used
+
+
+def _upsert_dataset_metadata(filename: str, total_records: int, file_size_bytes: int, admin_uuid):
+    """Memperbarui atau menyisipkan metadata dataset secara unik berdasarkan file_name."""
+    existing = (
+        DatasetMetadata.query.filter_by(file_name=filename)
+        .order_by(DatasetMetadata.created_at.desc())
+        .all()
+    )
+    now = datetime.now(timezone.utc)
+    if existing:
+        primary = existing[0]
+        primary.file_path = f"uploads/datasets/{filename}"
+        primary.total_records = total_records
+        primary.file_size_bytes = file_size_bytes
+        primary.uploaded_by = admin_uuid
+        primary.created_at = now
+        for dup in existing[1:]:
+            db.session.delete(dup)
+        return primary
+
+    new_dataset = DatasetMetadata(
+        id=uuid.uuid4(),
+        file_name=filename,
+        file_path=f"uploads/datasets/{filename}",
+        total_records=total_records,
+        file_size_bytes=file_size_bytes,
+        uploaded_by=admin_uuid,
+        created_at=now,
+    )
+    db.session.add(new_dataset)
+    return new_dataset
+
+
+def _prune_missing_datasets(datasets: list) -> list:
+    """Menyingkirkan metadata yatim yang berkas CSV-nya sudah tidak ada di disk."""
+    upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
+    valid = []
+    removed = False
+    for ds in datasets:
+        candidate_upload = os.path.join(upload_dir, ds.file_name)
+        candidate_rel = os.path.normpath(os.path.join(current_app.root_path, "..", ds.file_path or ""))
+        if os.path.exists(candidate_upload) or (ds.file_path and os.path.exists(candidate_rel)):
+            valid.append(ds)
+        else:
+            db.session.delete(ds)
+            removed = True
+    if removed:
+        db.session.commit()
+    return valid
+
+
+def _version_sort_key(model: MLModel) -> tuple:
+    """Menghasilkan kunci urut numerik semantik dari string versi (mis. v1.10.0 > v1.2.0)."""
+    nums = [int(part) for part in re.findall(r"\d+", model.version or "0")]
+    return (tuple(nums), model.version or "")
+
+
 @admin_bp.route("/", methods=["GET"])
 @admin_bp.route("/dashboard", methods=["GET"])
 @admin_login_required
@@ -142,8 +222,10 @@ def dashboard():
     admin_user = db.session.get(Admin, uuid.UUID(admin_id)) if admin_id else Admin.query.first()
     
     active_model = MLModel.query.filter_by(is_active=True).first()
-    all_models = MLModel.query.order_by(MLModel.is_active.desc(), MLModel.r2_score.desc()).all()
-    all_datasets = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).all()
+    all_models = sorted(MLModel.query.all(), key=_version_sort_key)
+    all_datasets = _prune_missing_datasets(
+        DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).all()
+    )
 
     # Selaraskan dataset yang tampil dengan model yang sedang aktif
     dataset = None
@@ -301,6 +383,12 @@ def upload_dataset():
         return redirect(url_for("admin.dashboard"))
 
     split_ratio = request.form.get("split_ratio", "80:20")
+    if "combine_mode_submitted" in request.form:
+        combine_existing = "combine_existing" in request.form
+    elif "combine_existing" in request.form:
+        combine_existing = request.form.get("combine_existing", "true").lower() in ("true", "1", "on", "yes")
+    else:
+        combine_existing = True
     filename = secure_filename(file.filename)
     if not filename:
         filename = f"dataset_{int(time.time())}.csv"
@@ -310,83 +398,55 @@ def upload_dataset():
     file_path = os.path.join(upload_dir, filename)
 
     try:
-        file.save(file_path)
-        file_size_bytes = os.path.getsize(file_path)
+        # Simpan sementara di staging agar file gagal/kurang dari 20 baris tidak masuk folder datasets
+        with tempfile.TemporaryDirectory() as tmpdir:
+            stage_path = os.path.join(tmpdir, filename)
+            file.save(stage_path)
+            file_size_bytes = os.path.getsize(stage_path)
 
-        active_model = MLModel.query.filter_by(is_active=True).first()
-        if active_model:
-            total_records, total_locations, total_market_records = (
-                DatasetService.validate_csv(file_path)
-            )
-        else:
-            total_records, total_locations, total_market_records = (
-                DatasetService.sync_locations_and_stats_from_csv(file_path)
-            )
+            active_model = MLModel.query.filter_by(is_active=True).first()
+            total_records, total_locations, total_market_records = DatasetService.validate_csv(stage_path)
 
-        admin_id = session.get("admin_id")
-        admin_uuid = uuid.UUID(admin_id) if admin_id else Admin.query.first().id
+            admin_id = session.get("admin_id")
+            admin_uuid = uuid.UUID(admin_id) if admin_id else Admin.query.first().id
 
-        new_dataset = DatasetMetadata(
-            id=uuid.uuid4(),
-            file_name=filename,
-            file_path=f"uploads/datasets/{filename}",
-            total_records=total_records,
-            file_size_bytes=file_size_bytes,
-            uploaded_by=admin_uuid,
-            created_at=datetime.now(timezone.utc),
-        )
-        db.session.add(new_dataset)
-
-        # Catat jejak audit (FR-WEB-05)
-        audit = SystemAuditLog(
-            id=uuid.uuid4(),
-            admin_id=admin_uuid,
-            action_type="DATASET_UPLOAD",
-            module_name="DATASET_MANAGEMENT",
-            description=(
-                f"Mengunggah dataset properti baru '{filename}' "
-                f"({total_records:,} baris, {total_locations} wilayah, "
-                f"{total_market_records} statistik pasar, {file_size_bytes/1024:.1f} KB, Split {split_ratio})"
-            ),
-            ip_address=request.remote_addr or "127.0.0.1",
-            user_agent=request.user_agent.string if request.user_agent else "Browser",
-            created_at=datetime.now(timezone.utc),
-        )
-        db.session.add(audit)
-        db.session.commit()
-
-        # Otomatis gabungkan data baru dengan dataset model yang sedang aktif & latih model baru
-        try:
-            base_ds_path = TrainingService.resolve_model_dataset_path(active_model)
+            # Latih model baru terlebih dahulu sebelum menyalin file atau menyimpan metadata DB
+            base_ds_path = TrainingService.resolve_model_dataset_path(active_model) if combine_existing else None
             new_model, eval_data = TrainingService.train_model(
-                dataset_path=file_path,
+                dataset_path=stage_path,
                 split_ratio=split_ratio,
                 admin_id=admin_uuid,
                 activate_immediately=False,
                 base_dataset_path=base_ds_path,
+                combine_with_base=combine_existing,
             )
 
-            # Hapus berkas pecahan yang baru diunggah jika sudah tergabung ke file baru (mis. awal+baru.csv)
-            merged_filename = eval_data.get("Dataset_File")
-            merged_path = os.path.join(upload_dir, merged_filename) if merged_filename else ""
-            if (
-                merged_filename
-                and merged_filename != filename
-                and os.path.exists(merged_path)
-                and filename not in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]
-            ):
-                if os.path.exists(file_path):
-                    try:
-                        os.remove(file_path)
-                    except OSError as rm_err:
-                        logger.warning(f"Gagal menghapus berkas pecahan {file_path}: {rm_err}")
-                if new_dataset in db.session:
-                    db.session.delete(new_dataset)
-                else:
-                    temp_meta = DatasetMetadata.query.filter_by(file_name=filename).first()
-                    if temp_meta:
-                        db.session.delete(temp_meta)
-                db.session.commit()
+            if not active_model:
+                DatasetService.sync_locations_and_stats_from_csv(stage_path)
+
+            used_filename = eval_data.get("Dataset_File")
+            if used_filename == filename and filename not in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]:
+                shutil.copy2(stage_path, file_path)
+                _upsert_dataset_metadata(filename, total_records, file_size_bytes, admin_uuid)
+
+            # Catat jejak audit unggahan setelah validasi dan training sukses (FR-WEB-05)
+            audit = SystemAuditLog(
+                id=uuid.uuid4(),
+                admin_id=admin_uuid,
+                action_type="DATASET_UPLOAD",
+                module_name="DATASET_MANAGEMENT",
+                description=(
+                    f"Mengunggah dataset properti baru '{filename}' "
+                    f"({total_records:,} baris, {total_locations} wilayah, "
+                    f"{total_market_records} statistik pasar, {file_size_bytes/1024:.1f} KB, Split {split_ratio})"
+                ),
+                ip_address=request.remote_addr or "127.0.0.1",
+                user_agent=request.user_agent.string if request.user_agent else "Browser",
+                created_at=datetime.now(timezone.utc),
+            )
+            db.session.add(audit)
+            db.session.commit()
+
             r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
             counts = eval_data.get("counts", {})
             base_cnt = counts.get("base_count", 0)
@@ -402,21 +462,11 @@ def upload_dataset():
                     f"Dataset '{filename}' berhasil diunggah. Model {new_model.version} siap (R²={r2_pct}%).",
                     "success",
                 )
-        except Exception as train_err:
-            logger.warning(f"Gagal melakukan auto-retraining: {train_err}")
-            flash(
-                f"Dataset '{filename}' diunggah, tapi training gagal: {str(train_err)}",
-                "warning",
-            )
     except ValueError as e:
         db.session.rollback()
-        if os.path.exists(file_path):
-            os.remove(file_path)
         flash(str(e), "danger")
     except Exception as e:
         db.session.rollback()
-        if os.path.exists(file_path):
-            os.remove(file_path)
         flash(f"Gagal mengunggah dataset: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
@@ -645,18 +695,7 @@ def delete_model(model_id):
             candidates_to_clean.append(dataset_to_clean)
 
         # Kumpulkan dataset yang masih dipakai model lain agar tidak terhapus
-        used_by_others = set()
-        for other in MLModel.query.filter(MLModel.id != target_model.id).all():
-            other_slug = other.version.replace(".", "_")
-            other_ev = os.path.join(artefact_dir, f"hasil_xgb_{other_slug}.pkl")
-            if os.path.exists(other_ev):
-                try:
-                    import joblib
-                    ev_o = joblib.load(other_ev)
-                    if ev_o.get("Dataset_File"):
-                        used_by_others.add(ev_o["Dataset_File"])
-                except Exception:
-                    pass
+        used_by_others = _get_datasets_used_by_models(exclude_model_id=target_model.id)
 
         for ds_name in dict.fromkeys(candidates_to_clean):
             if ds_name in ["jakarta_house_v3.csv", "jakarta_house_master.csv"] or ds_name in used_by_others:
@@ -667,8 +706,7 @@ def delete_model(model_id):
                     os.remove(ds_path)
                 except OSError as err:
                     logger.warning(f"Gagal menghapus berkas dataset {ds_path}: {err}")
-            meta = DatasetMetadata.query.filter_by(file_name=ds_name).first()
-            if meta:
+            for meta in DatasetMetadata.query.filter_by(file_name=ds_name).all():
                 db.session.delete(meta)
 
         # 4. Bersihkan legacy jakarta_house_master.csv jika tidak diperlukan

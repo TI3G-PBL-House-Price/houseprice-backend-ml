@@ -586,4 +586,208 @@ def test_admin_chained_upload_combines_active_model_dataset(client, app, ensure_
         db.session.commit()
 
 
+def test_admin_upload_without_combining_old_dataset(client, app, ensure_retrain_dataset):
+    """
+    Memverifikasi opsi checkbox 'Gabungkan dengan data lama' saat TIDAK dicentang:
+    - Model baru hanya dilatih dari dataset baru (base_count == 0)
+    - Berkas baru tidak dihapus dan menjadi Dataset_File milik model baru
+    - Saat model baru diaktifkan, MasterLocation hanya berisi lokasi dari dataset baru tersebut
+    """
+    import joblib
+    login_admin(client)
+
+    dash_html = client.get("/admin/dashboard").get_data(as_text=True)
+    assert 'name="combine_existing"' in dash_html
+    assert "Gabungkan dengan data lama" in dash_html
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        orig_active = MLModel.query.filter_by(is_active=True).first()
+        orig_active_id = str(orig_active.id) if orig_active else None
+        existing_ids = {m.id for m in MLModel.query.all()}
+
+    rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
+    for i in range(25):
+        dist = "Depok" if i % 2 == 0 else "Gondokusuman"
+        city = "Sleman" if i % 2 == 0 else "Kota Yogyakarta"
+        rows.append(f"{1200000000 + i * 25000000},3,2,1,{100 + i * 2},{80 + i * 2},{dist},{city},5000000")
+    csv_bytes = ("\n".join(rows) + "\n").encode("utf-8")
+    only_new_file = f"only_new_{uuid.uuid4().hex[:6]}.csv"
+
+    res = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(csv_bytes), only_new_file),
+            "split_ratio": "80:20",
+            "combine_mode_submitted": "1",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res.status_code == 200
+    assert "berhasil diunggah" in res.get_data(as_text=True)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        new_models = [m for m in MLModel.query.all() if m.id not in existing_ids]
+        assert len(new_models) == 1
+        m_new = new_models[0]
+        m_new_id = str(m_new.id)
+        m_slug = m_new.version.replace(".", "_")
+
+        ev = joblib.load(os.path.join(app.root_path, "..", "models_artefacts", f"hasil_xgb_{m_slug}.pkl"))
+        assert ev["Dataset_File"] == only_new_file
+        assert ev["Total_Dataset_Rows"] == 25
+        assert ev["Raw_Dataset_Rows"] == 25
+        assert ev["counts"]["base_count"] == 0
+        assert os.path.exists(os.path.join(app.root_path, "..", "uploads", "datasets", only_new_file))
+        assert DatasetMetadata.query.filter_by(file_name=only_new_file).first() is not None
+
+    # Aktifkan model baru -> MasterLocation hanya berisi Sleman & Kota Yogyakarta (tanpa Jakarta)
+    client.post(f"/admin/switch-model/{m_new_id}", follow_redirects=True)
+    with app.app_context():
+        assert MasterLocation.query.filter_by(city="Sleman", district="Depok").first() is not None
+        assert MasterLocation.query.filter_by(city="Jakarta Pusat", district="Menteng").first() is None
+
+    # Kembalikan ke model aktif semula & hapus model baru beserta berkasnya
+    if orig_active_id:
+        client.post(f"/admin/switch-model/{orig_active_id}", follow_redirects=True)
+    client.post(f"/admin/delete-model/{m_new_id}", follow_redirects=True)
+    with app.app_context():
+        assert DatasetMetadata.query.filter_by(file_name=only_new_file).first() is None
+        assert not os.path.exists(os.path.join(app.root_path, "..", "uploads", "datasets", only_new_file))
+
+
+def test_duplicate_upload_and_delete_leaves_no_orphan_dataset_metadata(client, app, ensure_retrain_dataset):
+    """
+    Memverifikasi unggah nama berkas yang sama berkali-kali (baik mode terpisah maupun gabung)
+    lalu menghapus seluruh model turunannya tidak menyisakan metadata yatim di Dataset Manager.
+    """
+    login_admin(client)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        existing_ids = {m.id for m in MLModel.query.all()}
+        upload_dir = os.path.normpath(os.path.join(app.root_path, "..", "uploads", "datasets"))
+        initial_csvs = {f for f in os.listdir(upload_dir) if f.endswith(".csv")}
+
+    rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
+    for i in range(25):
+        rows.append(f"{1100000000 + i * 20000000},3,2,1,{95 + i * 2},{75 + i * 2},Depok,Sleman,5000000")
+    csv_bytes = ("\n".join(rows) + "\n").encode("utf-8")
+    shared_name = f"dup_sync_{uuid.uuid4().hex[:6]}.csv"
+
+    # 1. Unggah pertama (mode data baru saja -> file shared_name disimpan dan dipakai model 1)
+    res1 = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(csv_bytes), shared_name),
+            "split_ratio": "80:20",
+            "combine_mode_submitted": "1",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res1.status_code == 200
+
+    # 2. Unggah kedua dengan nama berkas yang sama (mode gabung dengan data lama -> model 2)
+    res2 = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(csv_bytes), shared_name),
+            "split_ratio": "80:20",
+            "combine_mode_submitted": "1",
+            "combine_existing": "1",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res2.status_code == 200
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        # Metadata untuk shared_name harus unik (upsert, tidak boleh dobel) dan berkas masih terjaga karena dipakai model 1
+        assert DatasetMetadata.query.filter_by(file_name=shared_name).count() == 1
+        assert os.path.exists(os.path.join(upload_dir, shared_name))
+        created_models = [m for m in MLModel.query.all() if m.id not in existing_ids]
+        assert len(created_models) == 2
+        created_ids = [str(m.id) for m in created_models]
+
+    # 3. Hapus kedua model baru
+    for mid in created_ids:
+        del_res = client.post(f"/admin/delete-model/{mid}", follow_redirects=True)
+        assert del_res.status_code == 200
+
+    # 4. Pastikan berkas, metadata DB, dan hitungan Dataset Manager (N) di dashboard bersih kembali
+    dash_res = client.get("/admin/dashboard")
+    assert dash_res.status_code == 200
+    dash_html = dash_res.get_data(as_text=True)
+
+    with app.app_context():
+        final_csvs = {f for f in os.listdir(upload_dir) if f.endswith(".csv")}
+        assert final_csvs == initial_csvs
+        assert DatasetMetadata.query.filter_by(file_name=shared_name).count() == 0
+        assert not os.path.exists(os.path.join(upload_dir, shared_name))
+        assert f"Dataset Manager ({len(final_csvs)})" in dash_html
+
+
+def test_models_sorted_by_semantic_version():
+    """Memverifikasi pengurutan daftar model mengikuti versi numerik semantik (v1.0.0 .. v1.10.0)."""
+    from types import SimpleNamespace
+    from app.blueprints.admin.routes import _version_sort_key
+
+    sample = [
+        SimpleNamespace(version="v1.10.0"),
+        SimpleNamespace(version="v1.2.0"),
+        SimpleNamespace(version="v1.0.0"),
+        SimpleNamespace(version="v1.3.0"),
+        SimpleNamespace(version="v1.1.0"),
+    ]
+    ordered = [m.version for m in sorted(sample, key=_version_sort_key)]
+    assert ordered == ["v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0", "v1.10.0"]
+
+
+def test_upload_rejects_under_20_rows_without_saving_file(client, app):
+    """Memverifikasi CSV < 20 baris pada mode data baru saja ditolak dan tidak masuk folder uploads/datasets."""
+    login_admin(client)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        existing_models = MLModel.query.count()
+        existing_audits = SystemAuditLog.query.count()
+        upload_dir = os.path.normpath(os.path.join(app.root_path, "..", "uploads", "datasets"))
+        before_files = set(os.listdir(upload_dir))
+
+    rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
+    for i in range(10):
+        rows.append(f"{1000000000 + i * 10000000},3,2,1,{90 + i},{70 + i},Depok,Sleman,5000000")
+    csv_bytes = ("\n".join(rows) + "\n").encode("utf-8")
+    small_name = f"too_small_{uuid.uuid4().hex[:6]}.csv"
+
+    res = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(csv_bytes), small_name),
+            "split_ratio": "80:20",
+            "combine_mode_submitted": "1",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    assert "minimal 20 baris" in html
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        assert not os.path.exists(os.path.join(upload_dir, small_name))
+        assert set(os.listdir(upload_dir)) == before_files
+        assert DatasetMetadata.query.filter_by(file_name=small_name).first() is None
+        assert MLModel.query.count() == existing_models
+        assert SystemAuditLog.query.count() == existing_audits
+
+
+
+
+
 
