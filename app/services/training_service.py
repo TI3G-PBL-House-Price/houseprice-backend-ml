@@ -18,6 +18,7 @@ from app.extensions import db
 from app.models.ml import MLModel, DatasetMetadata
 from app.models.user import Admin
 from app.models.log import SystemAuditLog
+from app.services.dataset_service import DatasetService
 from app.services.ml_service import MLService
 
 logger = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ class TrainingService:
 
         if base_file and os.path.exists(base_file):
             try:
-                return int(len(pd.read_csv(base_file)))
+                return int(len(DatasetService.read_csv_safe(base_file)))
             except Exception:
                 pass
         return 0
@@ -179,7 +180,7 @@ class TrainingService:
 
         # 2. Muat & bersihkan data acuan lama dari model terpilih
         if base_file and os.path.exists(base_file):
-            raw_base_df = pd.read_csv(base_file)
+            raw_base_df = DatasetService.read_csv_safe(base_file)
             raw_base_count = cls._resolve_base_raw_rows(base_model, base_file) or len(raw_base_df)
             df_base = _prepare_df(raw_base_df)
             base_count = len(df_base)
@@ -200,7 +201,7 @@ class TrainingService:
                 added_count = 0
             else:
                 has_new_dataset = True
-                raw_new_df = pd.read_csv(new_dataset_path)
+                raw_new_df = DatasetService.read_csv_safe(new_dataset_path)
                 raw_new_count = len(raw_new_df)
                 df_new = _prepare_df(raw_new_df)
 

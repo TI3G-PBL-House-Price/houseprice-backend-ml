@@ -106,14 +106,17 @@ def test_admin_upload_dataset_success(client, app, ensure_retrain_dataset):
     html = response.get_data(as_text=True)
     assert "berhasil diunggah" in html
 
-    # Verifikasi record di database
+    # Verifikasi record di database: pecahan mentah dihapus setelah digabung ke file awal+baru.csv
+    expected_merged = f"jakarta_house_v3+{os.path.splitext(unique_filename)[0]}.csv"
     with app.app_context():
         from app.models.ml import MLModel
-        record = DatasetMetadata.query.filter_by(file_name=unique_filename).first()
+        assert DatasetMetadata.query.filter_by(file_name=unique_filename).first() is None
+        uploaded_path = os.path.join(app.root_path, "..", "uploads", "datasets", unique_filename)
+        assert not os.path.exists(uploaded_path)
+
+        record = DatasetMetadata.query.filter_by(file_name=expected_merged).first()
         assert record is not None
-        assert record.total_records == 3
-        assert record.file_size_bytes == len(csv_content)
-        assert record.file_path == f"uploads/datasets/{unique_filename}"
+        assert record.file_path == f"uploads/datasets/{expected_merged}"
 
         assert MasterLocation.query.filter_by(city="Jakarta Pusat", district="Menteng").first() is not None
         assert MasterLocation.query.filter_by(city="Jakarta Barat", district="Kebon Jeruk").first() is not None
@@ -169,6 +172,28 @@ def test_admin_upload_dataset_invalid_format(client):
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert "Format berkas tidak valid" in html
+
+
+def test_admin_upload_binary_renamed_as_csv_rejected(client):
+    """Memverifikasi penolakan berkas biner/Excel atau non-UTF-8 yang diubah ekstensinya menjadi .csv."""
+    login_admin(client)
+
+    fake_xlsx_bytes = b"PK\x03\x04\x14\x00\x06\x00\x08\x00\x00\x00!\x00\x00\xc7\x90\x00\x00\x00"
+    data = {
+        "dataset_file": (io.BytesIO(fake_xlsx_bytes), "renamed_excel.csv"),
+        "split_ratio": "80:20",
+    }
+
+    response = client.post(
+        "/admin/dataset/upload",
+        data=data,
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "Berkas bukan CSV valid" in html
+    assert "codec can't decode" not in html
 
 
 def test_admin_upload_dataset_unauthorized(client):
@@ -489,6 +514,8 @@ def test_admin_chained_upload_combines_active_model_dataset(client, app, ensure_
         ev1 = joblib.load(os.path.join(app.root_path, "..", "models_artefacts", f"hasil_xgb_{m1_slug}.pkl"))
         jogja_stem = os.path.splitext(jogja_file)[0]
         assert ev1["Dataset_File"] == f"jakarta_house_v3+{jogja_stem}.csv"
+        assert not os.path.exists(os.path.join(app.root_path, "..", "uploads", "datasets", jogja_file))
+        assert DatasetMetadata.query.filter_by(file_name=jogja_file).first() is None
         assert ev1["counts"]["added_count"] == 2
         assert ev1["counts"]["total_count"] == ev1["counts"]["base_count"] + 2
         assert ev1["Raw_Dataset_Rows"] == ev1["counts"]["raw_base_count"] + 2
@@ -529,6 +556,8 @@ def test_admin_chained_upload_combines_active_model_dataset(client, app, ensure_
         ev2 = joblib.load(os.path.join(app.root_path, "..", "models_artefacts", f"hasil_xgb_{m2_slug}.pkl"))
         bandung_stem = os.path.splitext(bandung_file)[0]
         assert ev2["Dataset_File"] == f"jakarta_house_v3+{jogja_stem}+{bandung_stem}.csv"
+        assert not os.path.exists(os.path.join(app.root_path, "..", "uploads", "datasets", bandung_file))
+        assert DatasetMetadata.query.filter_by(file_name=bandung_file).first() is None
         assert ev2["counts"]["base_count"] == m1_total
         assert ev2["counts"]["added_count"] == 1
         assert ev2["counts"]["total_count"] == m1_total + 1

@@ -47,7 +47,7 @@ def admin_login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if "admin_id" not in session:
-            flash("Silakan masuk terlebih dahulu untuk mengakses Web Admin Dashboard.", "warning")
+            flash("Silakan login terlebih dahulu.", "warning")
             return redirect(url_for("admin.login"))
         return f(*args, **kwargs)
     return decorated_function
@@ -64,7 +64,7 @@ def login():
         password = request.form.get("password", "")
 
         if not identity or not password:
-            flash("Identitas (Email/Username) dan kata sandi wajib diisi.", "danger")
+            flash("Email/username dan kata sandi wajib diisi.", "danger")
             return render_template("admin/login.html")
 
         # Cari berdasarkan email atau username
@@ -73,11 +73,11 @@ def login():
         ).first()
 
         if not admin or not bcrypt.check_password_hash(admin.password_hash, password):
-            flash("Kredensial tidak valid. Periksa kembali email/username dan kata sandi Anda.", "danger")
+            flash("Email/username atau kata sandi salah.", "danger")
             return render_template("admin/login.html")
 
         if not admin.is_active:
-            flash("Akun administrator ini berstatus non-aktif. Hubungi tim teknis.", "danger")
+            flash("Akun administrator non-aktif.", "danger")
             return render_template("admin/login.html")
 
         # Buat sesi aman
@@ -103,7 +103,7 @@ def login():
         except Exception:
             db.session.rollback()
 
-        flash(f"Selamat datang kembali, {admin.full_name}.", "success")
+        flash(f"Selamat datang, {admin.full_name}.", "success")
         return redirect(url_for("admin.dashboard"))
 
     return render_template("admin/login.html")
@@ -130,7 +130,7 @@ def logout():
             db.session.rollback()
 
     session.clear()
-    flash("Anda telah berhasil keluar dari sesi administratif.", "info")
+    flash("Anda telah keluar.", "info")
     return redirect(url_for("admin.login"))
 
 
@@ -288,16 +288,16 @@ def upload_dataset():
     simpan ke basis data, dan catat jejak audit (FR-WEB-05).
     """
     if "dataset_file" not in request.files:
-        flash("Tidak ada berkas yang dipilih untuk diunggah.", "danger")
+        flash("Belum ada berkas yang dipilih.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     file = request.files["dataset_file"]
     if not file or file.filename == "":
-        flash("Silakan pilih berkas CSV dataset terlebih dahulu.", "warning")
+        flash("Pilih berkas CSV terlebih dahulu.", "warning")
         return redirect(url_for("admin.dashboard"))
 
     if not file.filename.lower().endswith(".csv"):
-        flash("Format berkas tidak valid. Hanya berkas berekstensi .csv yang diizinkan.", "danger")
+        flash("Format berkas tidak valid. Harus .csv.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     split_ratio = request.form.get("split_ratio", "80:20")
@@ -365,32 +365,47 @@ def upload_dataset():
                 activate_immediately=False,
                 base_dataset_path=base_ds_path,
             )
+
+            # Hapus berkas pecahan yang baru diunggah jika sudah tergabung ke file baru (mis. awal+baru.csv)
+            merged_filename = eval_data.get("Dataset_File")
+            merged_path = os.path.join(upload_dir, merged_filename) if merged_filename else ""
+            if (
+                merged_filename
+                and merged_filename != filename
+                and os.path.exists(merged_path)
+                and filename not in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]
+            ):
+                if os.path.exists(file_path):
+                    try:
+                        os.remove(file_path)
+                    except OSError as rm_err:
+                        logger.warning(f"Gagal menghapus berkas pecahan {file_path}: {rm_err}")
+                if new_dataset in db.session:
+                    db.session.delete(new_dataset)
+                else:
+                    temp_meta = DatasetMetadata.query.filter_by(file_name=filename).first()
+                    if temp_meta:
+                        db.session.delete(temp_meta)
+                db.session.commit()
             r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
-            mae_val = eval_data["Testing"].get("Mean absolute error", 0)
-            mae_formatted = f"Rp {mae_val:,.0f}".replace(",", ".")
             counts = eval_data.get("counts", {})
             base_cnt = counts.get("base_count", 0)
             added_cnt = counts.get("added_count", total_records)
-            tot_cnt = counts.get("total_count", eval_data.get("Total_Dataset_Rows", total_records))
 
             if added_cnt > 0 and base_cnt > 0:
                 flash(
-                    f"Dataset '{filename}' ({total_records:,} baris) berhasil diunggah dan digabungkan dengan dataset lama ({base_cnt:,} baris). "
-                    f"Model baru {new_model.version} berhasil dilatih dari total {tot_cnt:,} data (R²={r2_pct}%, MAE={mae_formatted}). "
-                    f"Silakan tinjau di tab 'Model Registry' untuk mengaktifkannya.",
+                    f"Dataset '{filename}' berhasil diunggah dan digabungkan dengan dataset lama. Model {new_model.version} siap (R²={r2_pct}%).",
                     "success",
                 )
             else:
                 flash(
-                    f"Dataset '{filename}' ({total_records:,} baris) berhasil diunggah DAN model baru {new_model.version} "
-                    f"berhasil dilatih (R²={r2_pct}%, MAE={mae_formatted}). "
-                    f"Silakan tinjau di tab 'Model Registry' untuk mengaktifkannya.",
+                    f"Dataset '{filename}' berhasil diunggah. Model {new_model.version} siap (R²={r2_pct}%).",
                     "success",
                 )
         except Exception as train_err:
             logger.warning(f"Gagal melakukan auto-retraining: {train_err}")
             flash(
-                f"Dataset '{filename}' berhasil diunggah ({total_records:,} baris data, {total_locations} wilayah), namun pelatihan model otomatis gagal: {str(train_err)}",
+                f"Dataset '{filename}' diunggah, tapi training gagal: {str(train_err)}",
                 "warning",
             )
     except ValueError as e:
@@ -402,7 +417,7 @@ def upload_dataset():
         db.session.rollback()
         if os.path.exists(file_path):
             os.remove(file_path)
-        flash(f"Gagal memproses unggahan dataset: {str(e)}", "danger")
+        flash(f"Gagal mengunggah dataset: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -428,7 +443,7 @@ def quick_predict():
         bath = int(request.form.get("bath", 2))
         carport = int(request.form.get("carport", 1))
     except (ValueError, TypeError):
-        flash("Masukan parameter luas fisik atau fasilitas numerik tidak valid.", "danger")
+        flash("Parameter numerik tidak valid.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     # Eksekusi inferensi menggunakan model ML riil (XGBoost Pipeline)
@@ -465,13 +480,12 @@ def quick_predict():
         db.session.add(new_log)
         db.session.commit()
         flash(
-            f"Inferensi Model Sukses — Estimasi properti di {district}, {city}: "
-            f"Rp {calculated_price:,.2f} (Latensi: {elapsed_ms} ms, Versi: {model_ver}). Catatan telemetri tersimpan.",
+            f"Estimasi {district}, {city}: Rp {calculated_price:,.0f} ({elapsed_ms} ms, {model_ver}).",
             "success",
         )
     except Exception as e:
         db.session.rollback()
-        flash(f"Gagal mencatat log inferensi: {str(e)}", "danger")
+        flash(f"Gagal mencatat log: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -498,13 +512,8 @@ def retrain():
             activate_immediately=activate,
         )
         r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
-        mae_val = eval_data["Testing"]["Mean absolute error"]
-        rmse_val = eval_data["Testing"]["Root mean squared error"]
-        status_note = "LANGSUNG DIAKTIFKAN" if activate else "STANDBY (siap diaktifkan di tab Model Registry)"
-        msg = (
-            f"Pelatihan ulang model sukses! Model {new_model.version} berhasil dibuat "
-            f"(R²={r2_pct}%, MAE={mae_val:.4f}, RMSE={rmse_val:.4f}) — Status: {status_note}."
-        )
+        status_note = "aktif" if activate else "standby"
+        msg = f"Model {new_model.version} berhasil dilatih (R²={r2_pct}%, status {status_note})."
 
         if request.is_json:
             return jsonify({
@@ -528,7 +537,7 @@ def retrain():
                 "status": "error",
                 "message": f"Gagal melatih model: {str(e)}"
             }), 500
-        flash(f"Gagal melakukan pelatihan ulang model: {str(e)}", "danger")
+        flash(f"Gagal melatih model: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -539,7 +548,7 @@ def switch_model(model_id):
     """Mengubah status model aktif produksi."""
     target_model = db.session.get(MLModel, model_id)
     if not target_model:
-        flash("Model ML tidak ditemukan pada registri.", "danger")
+        flash("Model tidak ditemukan.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     try:
@@ -568,10 +577,10 @@ def switch_model(model_id):
         # Invalidate in-memory cache agar MLService langsung memuat target_model.model_file_path
         MLService.reset_cache()
 
-        flash(f"Model aktif berhasil dialihkan ke: {target_model.model_name} ({target_model.version}).", "success")
+        flash(f"Model aktif berhasil dialihkan ke {target_model.version}.", "success")
     except Exception as e:
         db.session.rollback()
-        flash(f"Gagal mengalihkan model produksi: {str(e)}", "danger")
+        flash(f"Gagal mengalihkan model: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -582,15 +591,15 @@ def delete_model(model_id):
     """Menghapus model ML non-utama dan membersihkan artefak serta dataset terkait (Opsi B)."""
     target_model = db.session.get(MLModel, model_id)
     if not target_model:
-        flash("Model ML tidak ditemukan pada registri.", "danger")
+        flash("Model tidak ditemukan.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     if target_model.version in ["v1.0.0", "v1.0"]:
-        flash("Model utama (v1.0.0) tidak dapat dihapus demi menjaga stabilitas sistem.", "warning")
+        flash("Model utama (v1.0.0) tidak dapat dihapus.", "warning")
         return redirect(url_for("admin.dashboard"))
 
     if target_model.is_active:
-        flash("Model yang sedang aktif tidak dapat dihapus. Silakan alihkan ke model lain terlebih dahulu.", "warning")
+        flash("Model yang sedang aktif tidak dapat dihapus.", "warning")
         return redirect(url_for("admin.dashboard"))
 
     model_version = target_model.version
@@ -694,7 +703,7 @@ def delete_model(model_id):
         db.session.commit()
         MLService.reset_cache()
 
-        flash(f"Model {model_name} ({model_version}) beserta artefak dan data terkait berhasil dihapus.", "success")
+        flash(f"Model {model_version} berhasil dihapus.", "success")
     except Exception as e:
         db.session.rollback()
         logger.error(f"Gagal menghapus model {model_version}: {e}")

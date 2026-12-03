@@ -83,22 +83,27 @@
         </div>
     </header>
 
-    <!-- CONTENT WRAPPER -->
-    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-6">
-
-        <!-- FLASH NOTIFICATION -->
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
+    <!-- FLOATING TOAST NOTIFICATION (AUTO-DISMISS) -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div id="toastContainer" class="fixed top-16 right-4 z-50 w-full max-w-sm space-y-2 pointer-events-none px-4 sm:px-0">
                 {% for category, message in messages %}
-                    <div class="rounded-lg p-3.5 text-xs flex items-center justify-between border {% if category == 'success' %}bg-emerald-950/60 border-emerald-800 text-emerald-300{% elif category == 'info' %}bg-blue-950/60 border-blue-800 text-blue-300{% else %}bg-rose-950/60 border-rose-800 text-rose-300{% endif %}">
-                        <div class="flex items-center space-x-2">
-                            <i class="fa-solid {% if category == 'success' %}fa-circle-check{% elif category == 'info' %}fa-circle-info{% else %}fa-circle-exclamation{% endif %} text-sm"></i>
-                            <span class="font-medium">{{ message }}</span>
+                    <div class="toast-alert pointer-events-auto rounded-xl px-4 py-3 text-xs flex items-start justify-between space-x-3 border shadow-2xl backdrop-blur-md transition-all duration-300 ease-out {% if category == 'success' %}bg-emerald-950/90 border-emerald-700/80 text-emerald-200{% elif category == 'info' %}bg-blue-950/90 border-blue-700/80 text-blue-200{% elif category == 'warning' %}bg-amber-950/90 border-amber-700/80 text-amber-200{% else %}bg-rose-950/90 border-rose-700/80 text-rose-200{% endif %}" role="alert">
+                        <div class="flex items-start space-x-2.5">
+                            <i class="fa-solid {% if category == 'success' %}fa-circle-check text-emerald-400{% elif category == 'info' %}fa-circle-info text-blue-400{% elif category == 'warning' %}fa-triangle-exclamation text-amber-400{% else %}fa-circle-exclamation text-rose-400{% endif %} text-sm mt-0.5"></i>
+                            <span class="font-medium leading-relaxed">{{ message }}</span>
                         </div>
+                        <button type="button" onclick="dismissToast(this.closest('.toast-alert'))" class="text-zinc-400 hover:text-white transition p-0.5 shrink-0" title="Tutup">
+                            <i class="fa-solid fa-xmark text-xs"></i>
+                        </button>
                     </div>
                 {% endfor %}
-            {% endif %}
-        {% endwith %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <!-- CONTENT WRAPPER -->
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-6">
 
         <!-- PAGE HEADER -->
         <div class="pb-2 border-b border-zinc-800">
@@ -430,8 +435,8 @@
                                             </button>
                                         </form>
                                         {% if m.version not in ['v1.0.0', 'v1.0'] %}
-                                        <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus model {{ m.version }} beserta artefak dan data terkait?')">
-                                            <button type="submit" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model dan dataset terkait">
+                                        <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" class="delete-model-form">
+                                            <button type="button" onclick="openDeleteModal(this.closest('form'), '{{ m.version }}')" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model">
                                                 <i class="fa-solid fa-trash-can text-[10px]"></i>
                                                 <span>Hapus</span>
                                             </button>
@@ -629,6 +634,31 @@
         </div>
     </footer>
 
+    <!-- MODAL KONFIRMASI HAPUS MODEL -->
+    <div id="deleteConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+        <div class="bg-zinc-900 border border-zinc-700/80 rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+            <div class="flex items-start space-x-3">
+                <div class="w-9 h-9 rounded-lg bg-rose-950/80 border border-rose-800/80 text-rose-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-trash-can text-sm"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Hapus Model</h3>
+                    <p class="text-xs text-zinc-400 mt-1">
+                        Hapus model <span id="deleteModalVersion" class="font-mono text-zinc-200 font-semibold"></span> beserta artefak dan datasetnya?
+                    </p>
+                </div>
+            </div>
+            <div class="flex justify-end space-x-2 pt-2 border-t border-zinc-800">
+                <button type="button" onclick="closeDeleteModal()" class="px-3 py-1.5 text-xs rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition">
+                    Batal
+                </button>
+                <button type="button" id="confirmDeleteBtn" class="px-3 py-1.5 text-xs rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold transition">
+                    Hapus
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- JAVASCRIPT LOGIC -->
     <script>
         function switchTab(tabName) {
@@ -795,6 +825,70 @@
             districtDropdown.classList.add('hidden');
             if (districtChevron) districtChevron.classList.remove('rotate-180');
         }
+
+        function dismissToast(el) {
+            if (!el) return;
+            el.classList.add('opacity-0', '-translate-y-2');
+            setTimeout(() => {
+                el.remove();
+                const container = document.getElementById('toastContainer');
+                if (container && container.children.length === 0) {
+                    container.remove();
+                }
+            }, 250);
+        }
+
+        document.querySelectorAll('.toast-alert').forEach(toast => {
+            let timer = setTimeout(() => dismissToast(toast), 4500);
+            toast.addEventListener('mouseenter', () => clearTimeout(timer));
+            toast.addEventListener('mouseleave', () => {
+                timer = setTimeout(() => dismissToast(toast), 2000);
+            });
+        });
+
+        let pendingDeleteForm = null;
+        const deleteModal = document.getElementById('deleteConfirmModal');
+        const deleteModalVersion = document.getElementById('deleteModalVersion');
+        const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+
+        function openDeleteModal(form, version) {
+            pendingDeleteForm = form;
+            if (deleteModalVersion) deleteModalVersion.textContent = version;
+            if (deleteModal) {
+                deleteModal.classList.remove('hidden');
+                deleteModal.classList.add('flex');
+            }
+        }
+
+        function closeDeleteModal() {
+            pendingDeleteForm = null;
+            if (deleteModal) {
+                deleteModal.classList.add('hidden');
+                deleteModal.classList.remove('flex');
+            }
+        }
+
+        if (confirmDeleteBtn) {
+            confirmDeleteBtn.addEventListener('click', () => {
+                if (pendingDeleteForm) {
+                    const formToSubmit = pendingDeleteForm;
+                    closeDeleteModal();
+                    formToSubmit.submit();
+                }
+            });
+        }
+
+        if (deleteModal) {
+            deleteModal.addEventListener('click', (e) => {
+                if (e.target === deleteModal) closeDeleteModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && deleteModal && !deleteModal.classList.contains('hidden')) {
+                closeDeleteModal();
+            }
+        });
 
         if (districtInput && districtDropdown && citySelect) {
             districtInput.addEventListener('focus', () => {

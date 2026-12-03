@@ -7,6 +7,41 @@ class DatasetService:
     """Layanan pemrosesan berkas CSV dataset dan sinkronisasi lokasi & statistik pasar."""
 
     REQUIRED_BASE_COLUMNS = ("price", "city", "district")
+    _BINARY_SIGNATURES = (
+        b"PK\x03\x04",      # ZIP / XLSX / DOCX
+        b"\xd0\xcf\x11\xe0",  # Legacy XLS / OLE2
+        b"%PDF",
+        b"\x89PNG",
+        b"\xff\xd8\xff",
+    )
+
+    @classmethod
+    def read_csv_safe(cls, file_path: str) -> pd.DataFrame:
+        """Membaca berkas CSV secara aman dengan deteksi file biner dan fallback encoding."""
+        with open(file_path, "rb") as f:
+            head = f.read(4096)
+
+        if not head.strip():
+            raise ValueError("Berkas CSV kosong.")
+
+        if any(head.startswith(sig) for sig in cls._BINARY_SIGNATURES) or b"\x00" in head:
+            raise ValueError(
+                "Berkas bukan CSV valid (terdeteksi file biner/Excel). Simpan ulang sebagai CSV UTF-8."
+            )
+
+        last_err = None
+        for encoding in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
+            try:
+                return pd.read_csv(file_path, encoding=encoding)
+            except pd.errors.EmptyDataError:
+                raise ValueError("Berkas CSV kosong atau tidak memiliki header.")
+            except (UnicodeDecodeError, pd.errors.ParserError) as err:
+                last_err = err
+                continue
+
+        raise ValueError(
+            f"Berkas CSV rusak atau tidak dapat dibaca ({type(last_err).__name__}). Pastikan formatnya CSV UTF-8."
+        )
 
     @staticmethod
     def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -29,7 +64,7 @@ class DatasetService:
     @classmethod
     def validate_and_clean_csv(cls, file_path: str) -> tuple[pd.DataFrame, int]:
         """Membaca dan memvalidasi berkas CSV properti tanpa mengubah tabel DB."""
-        df = pd.read_csv(file_path)
+        df = cls.read_csv_safe(file_path)
         total_rows = int(len(df))
         if total_rows == 0:
             raise ValueError("Berkas CSV kosong atau tidak memiliki baris data.")
