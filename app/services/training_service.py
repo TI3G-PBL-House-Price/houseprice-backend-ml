@@ -61,35 +61,73 @@ class TrainingService:
         return f"v{latest_major}.{latest_minor + 1}.0"
 
     @classmethod
-    def get_or_combine_dataset(cls, new_dataset_path: str = None) -> tuple[pd.DataFrame, int, int, str]:
-        """
-        Menggabungkan dataset acuan historis (Data Lama) dengan dataset baru (Data Baru).
-
-        Logika:
-        1. Tentukan path acuan data historis:
-           Prioritas: 'uploads/datasets/jakarta_house_master.csv' (jika sudah ada hasil akumulasi),
-           atau 'uploads/datasets/jakarta_house_v3.csv' (berkas acuan utama).
-        2. Normalisasi penamaan kolom pada kedua dataset agar kompatibel:
-           surface_area -> land_area, bed -> bed_rooms, bath -> bath_rooms, njop_per_m2 -> njop/m2.
-        3. Jika new_dataset_path diberikan dan bukan berkas acuan itu sendiri:
-           - Gabungkan (pd.concat) data lama + data baru.
-           - Hapus duplikasi baris identik berdasarkan fitur kunci.
-           - Simpan akumulasi terbaru ke 'uploads/datasets/jakarta_house_master.csv'.
-        4. Mengembalikan:
-           (combined_df, base_count, added_count, master_path)
-        """
-        upload_dir = os.path.join(current_app.root_path, "..", "uploads", "datasets")
-        os.makedirs(upload_dir, exist_ok=True)
-        master_path = os.path.join(upload_dir, "jakarta_house_master.csv")
+    def resolve_model_dataset_path(cls, model_obj=None) -> str | None:
+        """Menentukan path berkas CSV dataset yang menjadi dasar sebuah model ML."""
+        upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
+        artefact_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts"))
         base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
 
-        # 1. Tentukan berkas acuan data lama
+        if model_obj is None:
+            model_obj = MLModel.query.filter_by(is_active=True).first()
+
+        if model_obj is not None:
+            ver = model_obj.version or ""
+            ver_slug = ver.replace(".", "_")
+            if ver in ["v1.0.0", "v1.0"]:
+                if os.path.exists(base_v3_path):
+                    return base_v3_path
+            else:
+                eval_file = os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl")
+                if os.path.exists(eval_file):
+                    try:
+                        ev = joblib.load(eval_file)
+                        ds_name = ev.get("Dataset_File")
+                        if ds_name:
+                            cand = os.path.join(upload_dir, ds_name)
+                            if os.path.exists(cand):
+                                return cand
+                    except Exception:
+                        pass
+
+                ver_master = os.path.join(upload_dir, f"jakarta_house_master_{ver_slug}.csv")
+                if os.path.exists(ver_master):
+                    return ver_master
+
+        master_path = os.path.join(upload_dir, "jakarta_house_master.csv")
+        if os.path.exists(base_v3_path):
+            return base_v3_path
         if os.path.exists(master_path):
-            base_file = master_path
-        elif os.path.exists(base_v3_path):
-            base_file = base_v3_path
+            return master_path
+        return None
+
+    @classmethod
+    def get_or_combine_dataset(
+        cls,
+        new_dataset_path: str = None,
+        base_dataset_path: str = None,
+        target_version: str = None,
+    ) -> tuple[pd.DataFrame, int, int, str]:
+        """
+        Menggabungkan dataset acuan dari model yang dipilih (Data Lama) dengan dataset baru (Data Baru).
+        """
+        upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
+        os.makedirs(upload_dir, exist_ok=True)
+        ver_slug = target_version.replace(".", "_") if target_version else ""
+        master_filename = (
+            f"jakarta_house_master_{ver_slug}.csv"
+            if target_version and target_version not in ["v1.0.0", "v1.0"]
+            else "jakarta_house_master.csv"
+        )
+        master_path = os.path.join(upload_dir, master_filename)
+        base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
+
+        # 1. Tentukan berkas acuan data lama dari model aktif/terpilih
+        if base_dataset_path and os.path.exists(base_dataset_path):
+            base_file = base_dataset_path
         else:
-            base_file = None
+            base_file = cls.resolve_model_dataset_path()
+            if not base_file and os.path.exists(base_v3_path):
+                base_file = base_v3_path
 
         column_map = {
             "surface_area": "land_area",
@@ -155,15 +193,27 @@ class TrainingService:
         return combined_df, base_count, added_count, master_path
 
     @classmethod
-    def train_model(cls, dataset_path=None, split_ratio="80:20", admin_id=None, activate_immediately=False):
+    def train_model(
+        cls,
+        dataset_path=None,
+        split_ratio="80:20",
+        admin_id=None,
+        activate_immediately=False,
+        base_dataset_path=None,
+    ):
         """
         Melatih ulang model Machine Learning (XGBoost Regressor Pipeline)
-        menggunakan gabungan dataset lama + data baru yang diunggah,
+        menggunakan gabungan dataset model aktif + data baru yang diunggah,
         mengkalkulasi metrik evaluasi riil (R2, MAE, RMSE),
         menyimpan artefak biner .pkl, dan mendaftarkan model baru ke tabel ml_models.
         """
-        # 1. Gabungkan dataset lama dan dataset baru
-        df, base_count, added_count, master_path = cls.get_or_combine_dataset(dataset_path)
+        # 1. Tentukan versi berikutnya lalu gabungkan dataset model terpilih + dataset baru
+        new_version = cls._generate_next_version()
+        df, base_count, added_count, master_path = cls.get_or_combine_dataset(
+            new_dataset_path=dataset_path,
+            base_dataset_path=base_dataset_path,
+            target_version=new_version,
+        )
 
         if df.empty:
             raise FileNotFoundError("Dataset CSV tidak ditemukan untuk pelatihan model.")
@@ -294,7 +344,6 @@ class TrainingService:
         )
 
         # 8. Simpan Berkas Artefak Model (.pkl) ke berkas versi & pointer utama
-        new_version = cls._generate_next_version()
         version_slug = new_version.replace(".", "_")
         artefact_dir = os.path.join(current_app.root_path, "..", "models_artefacts")
         os.makedirs(artefact_dir, exist_ok=True)
@@ -321,7 +370,11 @@ class TrainingService:
         if (activate_immediately or not os.path.exists(default_model_path)) and version_model_path != default_model_path:
             joblib.dump(model_pipeline, default_model_path)
 
-        dataset_used_name = "jakarta_house_master.csv" if (added_count > 0 or not dataset_path) and os.path.exists(master_path) else (os.path.basename(dataset_path) if dataset_path else "jakarta_house_v3.csv")
+        dataset_used_name = (
+            os.path.basename(master_path)
+            if (added_count > 0 or not dataset_path) and os.path.exists(master_path)
+            else (os.path.basename(dataset_path) if dataset_path else "jakarta_house_v3.csv")
+        )
 
         eval_data = {
             "Model": "XGBoost + GridSearchCV",
@@ -389,6 +442,28 @@ class TrainingService:
             updated_at=datetime.now(timezone.utc),
         )
         db.session.add(new_model)
+
+        # Catat metadata dataset gabungan untuk model retrained jika file gabungan terbentuk
+        if added_count > 0 and os.path.exists(master_path) and new_version not in ["v1.0.0", "v1.0"]:
+            master_name = os.path.basename(master_path)
+            existing_meta = DatasetMetadata.query.filter_by(file_name=master_name).first()
+            master_size = os.path.getsize(master_path)
+            if existing_meta:
+                existing_meta.total_records = len(df)
+                existing_meta.file_size_bytes = master_size
+                existing_meta.file_path = f"uploads/datasets/{master_name}"
+            else:
+                db.session.add(
+                    DatasetMetadata(
+                        id=uuid.uuid4(),
+                        file_name=master_name,
+                        file_path=f"uploads/datasets/{master_name}",
+                        total_records=len(df),
+                        file_size_bytes=master_size,
+                        uploaded_by=admin_id,
+                        created_at=datetime.now(timezone.utc),
+                    )
+                )
 
         # 12. Catat Audit Log
         if added_count > 0:

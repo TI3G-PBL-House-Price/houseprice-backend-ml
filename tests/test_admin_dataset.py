@@ -313,3 +313,82 @@ def test_admin_delete_model_flow(client, app, ensure_retrain_dataset):
         assert audit is not None
 
 
+def test_admin_upload_switch_delete_location_sync(client, app, ensure_retrain_dataset):
+    """
+    Memverifikasi sinkronisasi lokasi & gabungan dataset antar model:
+    - Upload dataset baru (Kabupaten Sidoarjo) saat v1.0.0 aktif:
+      1. MasterLocation milik v1.0.0 TIDAK tertimpa oleh dataset baru sebelum model baru diaktifkan.
+      2. Model baru dilatih dari gabungan dataset v1.0.0 + dataset baru.
+      3. Switch ke model baru -> Kabupaten Sidoarjo + lokasi v1.0.0 muncul di MasterLocation.
+      4. Switch kembali ke v1.0.0 & hapus model baru -> Kabupaten Sidoarjo terhapus dari MasterLocation.
+    """
+    login_admin(client)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        assert v1_model is not None
+        v1_id = str(v1_model.id)
+        existing_ids = {m.id for m in MLModel.query.all()}
+
+    client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+
+    csv_content = (
+        b"price,bed,bath,carport,surface_area,building_area,district,city\n"
+        b"850000000,3,2,1,90,70,Sidoarjo,Kabupaten Sidoarjo\n"
+        b"950000000,3,2,1,105,85,Waru,Kabupaten Sidoarjo\n"
+    )
+    unique_filename = f"sidoarjo_sync_{uuid.uuid4().hex[:6]}.csv"
+    res_upload = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(csv_content), unique_filename),
+            "split_ratio": "80:20",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res_upload.status_code == 200
+    assert "berhasil diunggah" in res_upload.get_data(as_text=True)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        # Saat v1.0.0 masih aktif, Kabupaten Sidoarjo belum boleh menimpa lokasi v1.0.0
+        assert MasterLocation.query.filter_by(city="Kabupaten Sidoarjo").first() is None
+
+        new_models = [m for m in MLModel.query.all() if m.id not in existing_ids]
+        assert len(new_models) == 1
+        new_model = new_models[0]
+        new_model_id = str(new_model.id)
+
+    # Switch ke model baru -> lokasi gabungan (Jakarta + Kabupaten Sidoarjo) aktif
+    res_switch = client.post(f"/admin/switch-model/{new_model_id}", follow_redirects=True)
+    assert res_switch.status_code == 200
+    assert "Model aktif berhasil dialihkan" in res_switch.get_data(as_text=True)
+
+    with app.app_context():
+        assert MasterLocation.query.filter_by(city="Kabupaten Sidoarjo", district="Sidoarjo").first() is not None
+        assert MasterLocation.query.filter_by(city="Kabupaten Sidoarjo", district="Waru").first() is not None
+        assert MasterLocation.query.filter_by(city="Jakarta Pusat", district="Menteng").first() is not None
+
+    # Switch kembali ke v1.0.0 -> Kabupaten Sidoarjo hilang dari MasterLocation
+    client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+    with app.app_context():
+        assert MasterLocation.query.filter_by(city="Kabupaten Sidoarjo").first() is None
+
+    # Delete model baru -> bersih total
+    res_del = client.post(f"/admin/delete-model/{new_model_id}", follow_redirects=True)
+    assert res_del.status_code == 200
+    assert "berhasil dihapus" in res_del.get_data(as_text=True)
+
+    with app.app_context():
+        assert MasterLocation.query.filter_by(city="Kabupaten Sidoarjo").first() is None
+        leftover_meta = DatasetMetadata.query.filter_by(file_name=unique_filename).first()
+        if leftover_meta:
+            db.session.delete(leftover_meta)
+            db.session.commit()
+        leftover_path = os.path.join(app.root_path, "..", "uploads", "datasets", unique_filename)
+        if os.path.exists(leftover_path):
+            os.remove(leftover_path)
+
+

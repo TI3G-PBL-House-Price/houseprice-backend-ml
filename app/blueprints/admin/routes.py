@@ -36,6 +36,13 @@ logger = logging.getLogger(__name__)
 
 admin_bp = Blueprint("admin", __name__, template_folder="../templates")
 
+def _sync_locations_for_model(model_obj):
+    """Menyelaraskan MasterLocation dan MarketStatistic dengan dataset milik model aktif."""
+    ds_path = TrainingService.resolve_model_dataset_path(model_obj)
+    if ds_path and os.path.exists(ds_path):
+        DatasetService.sync_locations_and_stats_from_csv(ds_path)
+
+
 def admin_login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -141,28 +148,11 @@ def dashboard():
     # Selaraskan dataset yang tampil dengan model yang sedang aktif
     dataset = None
     if active_model:
-        ver_slug = active_model.version.replace(".", "_")
-        eval_file = os.path.join(current_app.root_path, "..", "models_artefacts", f"hasil_xgb_{ver_slug}.pkl")
-        if not os.path.exists(eval_file):
-            eval_file = os.path.join(current_app.root_path, "..", "models_artefacts", "hasil_xgb.pkl")
-        target_dataset_name = None
-        if os.path.exists(eval_file):
-            try:
-                import joblib
-                ev = joblib.load(eval_file)
-                target_dataset_name = ev.get("Dataset_File")
-            except Exception:
-                pass
-
-        if not target_dataset_name:
-            if active_model.version in ["v1.0.0", "v1.0"]:
-                target_dataset_name = "jakarta_house_v3.csv"
-            elif os.path.exists(os.path.join(current_app.root_path, "..", "uploads", "datasets", "jakarta_house_master.csv")):
-                target_dataset_name = "jakarta_house_master.csv"
-            else:
-                target_dataset_name = "jakarta_house_v3.csv"
-
-        dataset = DatasetMetadata.query.filter_by(file_name=target_dataset_name).first()
+        resolved_ds_path = TrainingService.resolve_model_dataset_path(active_model)
+        if resolved_ds_path:
+            dataset = DatasetMetadata.query.filter_by(
+                file_name=os.path.basename(resolved_ds_path)
+            ).first()
 
     if not dataset:
         dataset = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).first()
@@ -275,9 +265,15 @@ def upload_dataset():
         file.save(file_path)
         file_size_bytes = os.path.getsize(file_path)
 
-        total_records, total_locations, total_market_records = (
-            DatasetService.sync_locations_and_stats_from_csv(file_path)
-        )
+        active_model = MLModel.query.filter_by(is_active=True).first()
+        if active_model:
+            total_records, total_locations, total_market_records = (
+                DatasetService.validate_csv(file_path)
+            )
+        else:
+            total_records, total_locations, total_market_records = (
+                DatasetService.sync_locations_and_stats_from_csv(file_path)
+            )
 
         admin_id = session.get("admin_id")
         admin_uuid = uuid.UUID(admin_id) if admin_id else Admin.query.first().id
@@ -311,13 +307,15 @@ def upload_dataset():
         db.session.add(audit)
         db.session.commit()
 
-        # Otomatis gabungkan data baru dengan data lama & latih model baru
+        # Otomatis gabungkan data baru dengan dataset model yang sedang aktif & latih model baru
         try:
+            base_ds_path = TrainingService.resolve_model_dataset_path(active_model)
             new_model, eval_data = TrainingService.train_model(
                 dataset_path=file_path,
                 split_ratio=split_ratio,
                 admin_id=admin_uuid,
                 activate_immediately=False,
+                base_dataset_path=base_ds_path,
             )
             r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
             mae_val = eval_data["Testing"].get("Mean absolute error", 0)
@@ -516,6 +514,7 @@ def switch_model(model_id):
             )
             db.session.add(audit)
 
+        _sync_locations_for_model(target_model)
         db.session.commit()
 
         # Salin file spesifik model ini ke house_price_xgb_model.pkl jika ada
@@ -598,52 +597,38 @@ def delete_model(model_id):
                 except OSError as err:
                     logger.warning(f"Gagal menghapus berkas artefak {fpath}: {err}")
 
-        # 3. Hapus berkas dataset tambahan terkait jika bukan berkas bawaan utama
-        if dataset_to_clean and dataset_to_clean not in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]:
-            dataset_path = os.path.join(upload_dir, dataset_to_clean)
-            if os.path.exists(dataset_path):
-                try:
-                    os.remove(dataset_path)
-                except OSError as err:
-                    logger.warning(f"Gagal menghapus berkas dataset {dataset_path}: {err}")
+        # 3. Hapus berkas dataset gabungan versi ini & dataset tambahan terkait jika bukan berkas bawaan utama
+        ver_master_name = f"jakarta_house_master_{ver_slug}.csv"
+        candidates_to_clean = [ver_master_name]
+        if dataset_to_clean:
+            candidates_to_clean.append(dataset_to_clean)
 
-            meta = DatasetMetadata.query.filter_by(file_name=dataset_to_clean).first()
+        for ds_name in dict.fromkeys(candidates_to_clean):
+            if ds_name in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]:
+                continue
+            ds_path = os.path.join(upload_dir, ds_name)
+            if os.path.exists(ds_path):
+                try:
+                    os.remove(ds_path)
+                except OSError as err:
+                    logger.warning(f"Gagal menghapus berkas dataset {ds_path}: {err}")
+            meta = DatasetMetadata.query.filter_by(file_name=ds_name).first()
             if meta:
                 db.session.delete(meta)
 
-        # 4. Rebuild atau bersihkan jakarta_house_master.csv
+        # 4. Bersihkan legacy jakarta_house_master.csv jika tidak diperlukan
         master_csv_path = os.path.join(upload_dir, "jakarta_house_master.csv")
-        base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
-
-        remaining_datasets = DatasetMetadata.query.filter(
-            DatasetMetadata.file_name != "jakarta_house_v3.csv",
-            DatasetMetadata.file_name != "jakarta_house_master.csv",
-            DatasetMetadata.file_name != (dataset_to_clean or "")
-        ).all()
-
-        if remaining_datasets:
+        if os.path.exists(master_csv_path):
             try:
-                dfs = []
-                if os.path.exists(base_v3_path):
-                    dfs.append(pd.read_csv(base_v3_path))
-                for rem in remaining_datasets:
-                    rem_path = os.path.normpath(os.path.join(current_app.root_path, "..", rem.file_path))
-                    if os.path.exists(rem_path):
-                        dfs.append(pd.read_csv(rem_path))
-                if dfs:
-                    rebuilt_df = pd.concat(dfs, ignore_index=True)
-                    rebuilt_df.to_csv(master_csv_path, index=False)
-            except Exception as e:
-                logger.warning(f"Gagal merebuild master dataset: {e}")
-        else:
-            if os.path.exists(master_csv_path):
-                try:
-                    os.remove(master_csv_path)
-                except OSError:
-                    pass
+                os.remove(master_csv_path)
+            except OSError:
+                pass
 
-        # 5. Hapus record MLModel dari basis data
+        # 5. Hapus record MLModel dari basis data & selaraskan lokasi ke model aktif
         db.session.delete(target_model)
+        db.session.flush()
+        active_after_delete = MLModel.query.filter_by(is_active=True).first()
+        _sync_locations_for_model(active_after_delete)
 
         # 6. Catat Jejak Audit (SystemAuditLog)
         admin_id = session.get("admin_id")

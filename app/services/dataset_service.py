@@ -27,19 +27,8 @@ class DatasetService:
         return df
 
     @classmethod
-    def sync_locations_and_stats_from_csv(cls, file_path: str) -> tuple[int, int, int]:
-        """
-        Membaca CSV properti (jakarta_house_v3 atau format sebelumnya), memvalidasi
-        kolom wajib, lalu menyinkronkan tabel `master_locations` (termasuk kolom
-        njop_per_m2 jika tersedia) dan `market_statistics` di PostgreSQL.
-
-        Dataset jakarta_house_v3 memuat kolom tambahan 'njop/m2' yang merupakan
-        median NJOP per m² per kecamatan. Nilai ini disimpan di master_locations
-        untuk digunakan oleh ml_service saat inferensi berlangsung.
-
-        Returns:
-            Tuple (total_rows, total_locations, total_market_records)
-        """
+    def validate_and_clean_csv(cls, file_path: str) -> tuple[pd.DataFrame, int]:
+        """Membaca dan memvalidasi berkas CSV properti tanpa mengubah tabel DB."""
         df = pd.read_csv(file_path)
         total_rows = int(len(df))
         if total_rows == 0:
@@ -60,8 +49,7 @@ class DatasetService:
             df[num_col] = pd.to_numeric(df[num_col], errors="coerce")
 
         # Deteksi kolom NJOP (opsional, hadir di jakarta_house_v3)
-        has_njop = "njop/m2" in df.columns
-        if has_njop:
+        if "njop/m2" in df.columns:
             df["njop/m2"] = pd.to_numeric(df["njop/m2"], errors="coerce")
 
         df["city"] = df["city"].astype(str).str.strip().str.slice(0, 50)
@@ -86,6 +74,28 @@ class DatasetService:
             )
 
         df_clean["price_per_sqm"] = df_clean["price"] / df_clean["surface_area"]
+        return df_clean, total_rows
+
+    @classmethod
+    def validate_csv(cls, file_path: str) -> tuple[int, int, int]:
+        """Memvalidasi berkas CSV dan menghitung ringkasan lokasi/pasar tanpa mengubah DB."""
+        df_clean, total_rows = cls.validate_and_clean_csv(file_path)
+        total_locations = int(len(df_clean[["city", "district"]].drop_duplicates()))
+        total_cities = int(df_clean["city"].nunique())
+        return total_rows, total_locations, total_cities + total_locations
+
+    @classmethod
+    def sync_locations_and_stats_from_csv(cls, file_path: str) -> tuple[int, int, int]:
+        """
+        Membaca CSV properti (jakarta_house_v3 atau format sebelumnya), memvalidasi
+        kolom wajib, lalu menyinkronkan tabel `master_locations` (termasuk kolom
+        njop_per_m2 jika tersedia) dan `market_statistics` di PostgreSQL.
+
+        Returns:
+            Tuple (total_rows, total_locations, total_market_records)
+        """
+        df_clean, total_rows = cls.validate_and_clean_csv(file_path)
+        has_njop = "njop/m2" in df_clean.columns
 
         # --- Sinkronisasi master_locations ---
         # Hitung median njop/m2 per kombinasi city+district dari baris yang valid
