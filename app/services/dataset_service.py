@@ -44,6 +44,20 @@ class DatasetService:
         )
 
     @staticmethod
+    def normalize_location_names(df: pd.DataFrame) -> pd.DataFrame:
+        """Menghapus spasi berlebih pada city/district dan menyamakan variasi nama kecamatan resmi."""
+        cleaned = df.copy()
+        if "city" in cleaned.columns:
+            cleaned["city"] = cleaned["city"].where(cleaned["city"].isna(), cleaned["city"].astype(str).str.strip())
+        if "district" in cleaned.columns:
+            cleaned["district"] = (
+                cleaned["district"]
+                .where(cleaned["district"].isna(), cleaned["district"].astype(str).str.strip())
+                .replace({"Setiabudi": "Setia Budi"})
+            )
+        return cleaned
+
+    @staticmethod
     def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
         """Menyamakan variasi penamaan kolom fitur antara skema dataset asli dan backend."""
         df = df.copy()
@@ -87,8 +101,9 @@ class DatasetService:
         if "njop/m2" in df.columns:
             df["njop/m2"] = pd.to_numeric(df["njop/m2"], errors="coerce")
 
-        df["city"] = df["city"].astype(str).str.strip().str.slice(0, 50)
-        df["district"] = df["district"].astype(str).str.strip().str.slice(0, 50)
+        df = cls.normalize_location_names(df)
+        df["city"] = df["city"].astype(str).str.slice(0, 50)
+        df["district"] = df["district"].astype(str).str.slice(0, 50)
 
         df_clean = df.dropna(subset=["price", "surface_area", "building_area", "city", "district"]).copy()
         df_clean = df_clean[

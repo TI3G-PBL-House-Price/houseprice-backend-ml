@@ -787,6 +787,52 @@ def test_upload_rejects_under_20_rows_without_saving_file(client, app):
         assert SystemAuditLog.query.count() == existing_audits
 
 
+def test_training_preprocessing_matches_notebook_rules():
+    """Memverifikasi normalisasi wilayah (Setiabudi->Setia Budi, strip) serta imputasi median sebelum deduplikasi."""
+    import pandas as pd
+    from app.services.training_service import TrainingService
+
+    raw_df = pd.DataFrame([
+        {
+            "price": 3000000000,
+            "bed": 3,
+            "bath": 2,
+            "carport": 1,
+            "surface_area": 100.0,
+            "building_area": 120.0,
+            "district": " Setiabudi ",
+            "city": " Jakarta Selatan ",
+        },
+        {
+            "price": 3000000000,
+            "bed": 3,
+            "bath": 2,
+            "carport": 1,
+            "surface_area": None,
+            "building_area": 120.0,
+            "district": "Setia Budi",
+            "city": "Jakarta Selatan",
+        },
+        {
+            "price": 5000000000,
+            "bed": 4,
+            "bath": 3,
+            "carport": 2,
+            "surface_area": 100.0,
+            "building_area": 150.0,
+            "district": "Tebet",
+            "city": "Jakarta Selatan",
+        },
+    ])
+
+    cleaned = TrainingService._prepare_and_impute_df(raw_df, deduplicate=True)
+    # Baris ke-2 memiliki surface_area=NaN yang diisi median (100.0) & Setiabudi->Setia Budi sehingga terdeduplikasi
+    assert len(cleaned) == 2
+    assert list(cleaned["district"]) == ["Setia Budi", "Tebet"]
+    assert list(cleaned["city"]) == ["Jakarta Selatan", "Jakarta Selatan"]
+
+
+
 
 
 

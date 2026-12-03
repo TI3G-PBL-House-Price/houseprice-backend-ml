@@ -25,6 +25,43 @@ logger = logging.getLogger(__name__)
 
 
 class TrainingService:
+    _COLUMN_MAP = {
+        "surface_area": "land_area",
+        "surface": "land_area",
+        "land": "land_area",
+        "bed": "bed_rooms",
+        "bath": "bath_rooms",
+        "building": "building_area",
+        "njop": "njop/m2",
+        "njop_per_m2": "njop/m2",
+    }
+
+    @classmethod
+    def _prepare_and_impute_df(cls, raw_df: pd.DataFrame, deduplicate: bool = True) -> pd.DataFrame:
+        """Menyamakan skema kolom & wilayah, mengisi median missing value (Cell 5), lalu deduplikasi (Cell 7)."""
+        prepared = raw_df.drop(columns=["index"], errors="ignore").copy()
+        prepared.columns = [str(c).strip() for c in prepared.columns]
+        prepared = prepared.rename(columns={k: v for k, v in cls._COLUMN_MAP.items() if k in prepared.columns})
+        prepared = DatasetService.normalize_location_names(prepared)
+
+        for col in ["price", "land_area", "building_area"]:
+            if col in prepared.columns:
+                prepared[col] = pd.to_numeric(prepared[col], errors="coerce")
+
+        if "land_area" in prepared.columns:
+            prepared["land_area"] = prepared["land_area"].fillna(prepared["land_area"].median())
+        if "building_area" in prepared.columns:
+            prepared["building_area"] = prepared["building_area"].fillna(prepared["building_area"].median())
+        for col in ["bed_rooms", "bath_rooms", "carport"]:
+            if col not in prepared.columns:
+                prepared[col] = 1.0
+            else:
+                prepared[col] = pd.to_numeric(prepared[col], errors="coerce").fillna(1.0)
+
+        if deduplicate:
+            prepared = prepared.drop_duplicates().reset_index(drop=True)
+        return prepared
+
     @staticmethod
     def _parse_split_ratio(split_ratio_str: str) -> float:
         """Konversi string rasio misal '80:20' menjadi test_size float (0.20)."""
@@ -177,29 +214,11 @@ class TrainingService:
                 if not base_file and os.path.exists(base_v3_path):
                     base_file = base_v3_path
 
-        column_map = {
-            "surface_area": "land_area",
-            "surface": "land_area",
-            "land": "land_area",
-            "bed": "bed_rooms",
-            "bath": "bath_rooms",
-            "building": "building_area",
-            "njop": "njop/m2",
-            "njop_per_m2": "njop/m2",
-        }
-
-        def _prepare_df(raw_df: pd.DataFrame) -> pd.DataFrame:
-            prepared = raw_df.copy()
-            prepared.columns = [str(c).strip() for c in prepared.columns]
-            prepared = prepared.drop(columns=["index"], errors="ignore")
-            prepared = prepared.rename(columns={k: v for k, v in column_map.items() if k in prepared.columns})
-            return prepared.drop_duplicates().reset_index(drop=True)
-
-        # 2. Muat & bersihkan data acuan lama dari model terpilih
+        # 2. Muat & bersihkan data acuan lama dari model terpilih (imputasi median lalu deduplikasi sesuai Cell 5 -> Cell 7)
         if base_file and os.path.exists(base_file):
             raw_base_df = DatasetService.read_csv_safe(base_file)
             raw_base_count = cls._resolve_base_raw_rows(base_model, base_file) or len(raw_base_df)
-            df_base = _prepare_df(raw_base_df)
+            df_base = cls._prepare_and_impute_df(raw_base_df, deduplicate=True)
             base_count = len(df_base)
         else:
             df_base = pd.DataFrame()
@@ -228,7 +247,7 @@ class TrainingService:
                 has_new_dataset = True
                 raw_new_df = DatasetService.read_csv_safe(new_dataset_path)
                 raw_new_count = len(raw_new_df)
-                df_new = _prepare_df(raw_new_df)
+                df_new = cls._prepare_and_impute_df(raw_new_df, deduplicate=True)
 
                 if df_base.empty:
                     combined_df = df_new.copy()
@@ -314,37 +333,8 @@ class TrainingService:
             f"Data baru: {added_count} baris, Total data: {len(df)} baris."
         )
 
-        # 2. Standardisasi nama kolom & kelengkapan fitur (02_preprocessing.ipynb Cell 3 & 5)
-        df = df.drop(columns=["index"], errors="ignore").copy()
-        df.columns = [str(c).strip() for c in df.columns]
-        column_map = {
-            "bed": "bed_rooms",
-            "bath": "bath_rooms",
-            "surface_area": "land_area",
-            "surface": "land_area",
-            "land": "land_area",
-            "building": "building_area",
-            "njop": "njop/m2",
-            "njop_per_m2": "njop/m2",
-        }
-        df = df.rename(columns={k: v for k, v in column_map.items() if k in df.columns})
-
-        # Konversi tipe data numerik
-        for col in ["price", "land_area", "building_area"]:
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-
-        # Imputasi missing value menggunakan median (sesuai 02_preprocessing.ipynb Cell 5)
-        df["land_area"] = df["land_area"].fillna(df["land_area"].median())
-        df["building_area"] = df["building_area"].fillna(df["building_area"].median())
-        for c in ["bed_rooms", "bath_rooms", "carport"]:
-            if c not in df.columns:
-                df[c] = 1.0
-            else:
-                df[c] = pd.to_numeric(df[c], errors="coerce").fillna(1.0)
-
-        # Deduplikasi baris setelah imputasi median (sesuai 02_preprocessing.ipynb Cell 7)
-        df = df.drop_duplicates().reset_index(drop=True)
+        # 2. Standardisasi nama kolom, wilayah, imputasi median, lalu deduplikasi (02_preprocessing.ipynb Cell 3, 5, 7)
+        df = cls._prepare_and_impute_df(df, deduplicate=True)
 
         if len(df) < 20:
             raise ValueError(f"Jumlah baris data valid tidak mencukupi untuk pelatihan model ({len(df)} baris, minimal 20 baris).")
@@ -389,7 +379,7 @@ class TrainingService:
         kolom_kategorikal = ["district", "city"]
         preprocessor = ColumnTransformer(
             transformers=[
-                ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), kolom_kategorikal)
+                ("cat", OneHotEncoder(handle_unknown="ignore"), kolom_kategorikal)
             ],
             remainder="passthrough"
         )
