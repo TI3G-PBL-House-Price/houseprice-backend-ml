@@ -72,12 +72,15 @@
                         <p class="text-xs font-semibold text-zinc-200 leading-none">{{ admin.full_name if admin else 'Abdul Rahman Hanif' }}</p>
                         <p class="text-[11px] text-zinc-400 font-mono mt-0.5">PM & QA Integration</p>
                     </div>
-                    <a href="{{ url_for('admin.logout') }}" 
-                       title="Keluar dari Sesi"
-                       class="text-xs text-zinc-400 hover:text-rose-400 bg-zinc-800 hover:bg-zinc-700/80 border border-zinc-700/80 px-2.5 py-1.5 rounded transition flex items-center space-x-1.5">
-                        <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>
-                        <span class="hidden sm:inline">Keluar</span>
-                    </a>
+                    <form action="{{ url_for('admin.logout') }}" method="POST" class="inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit"
+                           title="Keluar dari Sesi"
+                           class="text-xs text-zinc-400 hover:text-rose-400 bg-zinc-800 hover:bg-zinc-700/80 border border-zinc-700/80 px-2.5 py-1.5 rounded transition flex items-center space-x-1.5">
+                            <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>
+                            <span class="hidden sm:inline">Keluar</span>
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>
@@ -253,11 +256,13 @@
             </div>
 
             <form action="{{ url_for('admin.quick_predict') }}" method="POST" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 pt-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="col-span-2">
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">Kota / Wilayah</label>
-                    <select name="city" id="citySelect" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-blue-500">
+                    <select name="city" id="citySelect" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-blue-500" required>
+                        <option value="" disabled selected>Pilih Kota / Wilayah...</option>
                         {% for c in cities %}
-                            <option value="{{ c }}" {% if loop.first %}selected{% endif %}>{{ c }}</option>
+                            <option value="{{ c }}">{{ c }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -268,7 +273,7 @@
                         <input type="text" 
                                name="district" 
                                id="districtInput" 
-                               value="{{ all_locations[0].district if all_locations else '' }}" 
+                               value="" 
                                autocomplete="off" 
                                placeholder="Cari atau pilih kecamatan..." 
                                class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 pr-8 text-zinc-200 focus:outline-none focus:border-blue-500" 
@@ -289,20 +294,20 @@
 
                 <div>
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">Luas Tanah (m²)</label>
-                    <input type="number" name="surface_area" value="140" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
+                    <input type="number" name="surface_area" value="" placeholder="0" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
                 </div>
 
                 <div>
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">Luas Bangunan (m²)</label>
-                    <input type="number" name="building_area" value="160" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
+                    <input type="number" name="building_area" value="" placeholder="0" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
                 </div>
 
                 <div>
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">KT / KM / Carport</label>
                     <div class="grid grid-cols-3 gap-1">
-                        <input type="number" name="bed" value="3" min="0" title="Kamar Tidur" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono">
-                        <input type="number" name="bath" value="2" min="0" title="Kamar Mandi" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono">
-                        <input type="number" name="carport" value="2" min="0" title="Carport" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono">
+                        <input type="number" name="bed" value="" placeholder="KT" min="0" title="Kamar Tidur" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
+                        <input type="number" name="bath" value="" placeholder="KM" min="0" title="Kamar Mandi" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
+                        <input type="number" name="carport" value="" placeholder="C" min="0" title="Carport" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
                     </div>
                 </div>
 
@@ -429,13 +434,15 @@
                             <td class="py-3">
                                 <div class="flex items-center space-x-2">
                                     {% if not m.is_active %}
-                                        <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST">
+                                        <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST" class="switch-model-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                             <button type="submit" class="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-600 px-2.5 py-1 rounded transition">
                                                 Aktifkan
                                             </button>
                                         </form>
                                         {% if m.version not in ['v1.0.0', 'v1.0'] %}
                                         <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" class="delete-model-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                             <button type="button" onclick="openDeleteModal(this.closest('form'), '{{ m.version }}')" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model">
                                                 <i class="fa-solid fa-trash-can text-[10px]"></i>
                                                 <span>Hapus</span>
@@ -527,7 +534,8 @@
                         <p class="text-xs text-zinc-400 mb-4 font-sans">
                             Unggah berkas properti baru (misal: <code class="text-zinc-300 bg-zinc-800 px-1 py-0.5 rounded">dataset_properti.csv</code>) untuk memperbarui data latih dan memicu retraining model.
                         </p>
-                        <form action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-4 text-xs font-mono">
+                        <form id="uploadDatasetForm" action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-4 text-xs font-mono">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div>
                                 <label class="block text-zinc-400 mb-1.5 font-sans">Pilih Berkas (.csv):</label>
                                 <input type="file" name="dataset_file" accept=".csv" required
@@ -542,9 +550,9 @@
                                     <span class="block text-[10px] text-zinc-500 mt-0.5">Jika tidak dicentang, model hanya dilatih dari dataset baru ini.</span>
                                 </span>
                             </label>
-                            <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
-                                <i class="fa-solid fa-file-import"></i>
-                                <span>Unggah & Proses Dataset</span>
+                            <button id="uploadSubmitBtn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
+                                <i id="uploadSubmitIcon" class="fa-solid fa-file-import"></i>
+                                <span id="uploadSubmitText">Unggah & Proses Dataset</span>
                             </button>
                         </form>
                     </div>
@@ -685,9 +693,9 @@
 
         // CHART 1: Model Comparison (Dinamis dari Basis Data)
         const ctxModel = document.getElementById('modelChart').getContext('2d');
-        const modelLabels = [{% for m in models %}'{{ m.model_name }} ({{ m.version }})'{% if not loop.last %}, {% endif %}{% endfor %}];
-        const modelScores = [{% for m in models %}{{ (m.r2_score * 100)|round(2) }}{% if not loop.last %}, {% endif %}{% endfor %}];
-        const modelColors = [{% for m in models %}'{{ "#2563eb" if m.is_active else "#52525b" }}'{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelLabels = [{% for m in models %}{{ (m.model_name ~ ' (' ~ m.version ~ ')')|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelScores = [{% for m in models %}{{ (m.r2_score * 100)|round(2)|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelColors = [{% for m in models %}{{ ("#2563eb" if m.is_active else "#52525b")|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
 
         new Chart(ctxModel, {
             type: 'bar',
@@ -728,8 +736,8 @@
 
         // CHART 2: Regional Property Price Distribution (Dinamis dari MarketStatistic)
         const ctxPrice = document.getElementById('priceChart').getContext('2d');
-        const cityLabels = [{% for s in market_stats %}'{{ s.city }}'{% if not loop.last %}, {% endif %}{% endfor %}];
-        const cityPrices = [{% for s in market_stats %}{{ (s.avg_price_per_sqm / 1000000)|round(1) }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const cityLabels = [{% for s in market_stats %}{{ s.city|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const cityPrices = [{% for s in market_stats %}{{ (s.avg_price_per_sqm / 1000000)|round(1)|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
 
         new Chart(ctxPrice, {
             type: 'bar',
@@ -790,14 +798,22 @@
         function renderDistrictDropdown(filterText = '') {
             if (!citySelect || !districtDropdown) return;
             const selectedCity = citySelect.value;
+            districtDropdown.innerHTML = '';
+
+            if (!selectedCity) {
+                const hintItem = document.createElement('div');
+                hintItem.className = 'px-3 py-2 text-zinc-500 italic text-[11px]';
+                hintItem.textContent = 'Pilih kota terlebih dahulu';
+                districtDropdown.appendChild(hintItem);
+                return;
+            }
+
             let districts = getDistrictsForCity(selectedCity);
 
             if (filterText.trim()) {
                 const query = filterText.toLowerCase();
                 districts = districts.filter(d => d.toLowerCase().includes(query));
             }
-
-            districtDropdown.innerHTML = '';
 
             if (districts.length === 0) {
                 const emptyItem = document.createElement('div');
@@ -813,7 +829,13 @@
                 if (dist.toLowerCase() === districtInput.value.trim().toLowerCase()) {
                     item.classList.add('bg-zinc-800', 'text-blue-400', 'font-semibold');
                 }
-                item.innerHTML = `<span>${dist}</span><span class="text-[10px] text-zinc-500 font-mono">${selectedCity}</span>`;
+                const distSpan = document.createElement('span');
+                distSpan.textContent = dist;
+                const citySpan = document.createElement('span');
+                citySpan.className = 'text-[10px] text-zinc-500 font-mono';
+                citySpan.textContent = selectedCity;
+                item.appendChild(distSpan);
+                item.appendChild(citySpan);
                 item.addEventListener('click', () => {
                     districtInput.value = dist;
                     closeDistrictDropdown();
@@ -880,12 +902,36 @@
         if (confirmDeleteBtn) {
             confirmDeleteBtn.addEventListener('click', () => {
                 if (pendingDeleteForm) {
+                    confirmDeleteBtn.disabled = true;
+                    confirmDeleteBtn.textContent = 'Menghapus...';
                     const formToSubmit = pendingDeleteForm;
                     closeDeleteModal();
                     formToSubmit.submit();
                 }
             });
         }
+
+        const uploadForm = document.getElementById('uploadDatasetForm');
+        const uploadBtn = document.getElementById('uploadSubmitBtn');
+        const uploadIcon = document.getElementById('uploadSubmitIcon');
+        const uploadText = document.getElementById('uploadSubmitText');
+        if (uploadForm && uploadBtn) {
+            uploadForm.addEventListener('submit', () => {
+                uploadBtn.disabled = true;
+                if (uploadIcon) uploadIcon.className = 'fa-solid fa-spinner fa-spin';
+                if (uploadText) uploadText.textContent = 'Memproses & Melatih Model...';
+            });
+        }
+
+        document.querySelectorAll('.switch-model-form').forEach(f => {
+            f.addEventListener('submit', () => {
+                const btn = f.querySelector('button[type="submit"]');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = 'Memuat...';
+                }
+            });
+        });
 
         if (deleteModal) {
             deleteModal.addEventListener('click', (e) => {
@@ -922,12 +968,7 @@
             }
 
             citySelect.addEventListener('change', () => {
-                const districts = getDistrictsForCity(citySelect.value);
-                if (districts.length > 0) {
-                    districtInput.value = districts[0];
-                } else {
-                    districtInput.value = '';
-                }
+                districtInput.value = '';
                 renderDistrictDropdown('');
             });
 

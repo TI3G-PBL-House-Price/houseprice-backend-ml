@@ -43,8 +43,18 @@ class DatasetService:
             f"Berkas CSV rusak atau tidak dapat dibaca ({type(last_err).__name__}). Pastikan formatnya CSV UTF-8."
         )
 
-    @staticmethod
-    def normalize_location_names(df: pd.DataFrame) -> pd.DataFrame:
+    _DISTRICT_ALIASES = {"Setiabudi": "Setia Budi"}
+
+    @classmethod
+    def normalize_location_pair(cls, city: str, district: str) -> tuple[str, str]:
+        """Menghapus spasi berlebih dan menyamakan variasi ejaan nama kecamatan resmi."""
+        c = (city or "").strip()
+        d = (district or "").strip()
+        d = cls._DISTRICT_ALIASES.get(d, d)
+        return c, d
+
+    @classmethod
+    def normalize_location_names(cls, df: pd.DataFrame) -> pd.DataFrame:
         """Menghapus spasi berlebih pada city/district dan menyamakan variasi nama kecamatan resmi."""
         cleaned = df.copy()
         if "city" in cleaned.columns:
@@ -53,7 +63,7 @@ class DatasetService:
             cleaned["district"] = (
                 cleaned["district"]
                 .where(cleaned["district"].isna(), cleaned["district"].astype(str).str.strip())
-                .replace({"Setiabudi": "Setia Budi"})
+                .replace(cls._DISTRICT_ALIASES)
             )
         return cleaned
 

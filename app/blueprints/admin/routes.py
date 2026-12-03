@@ -1,9 +1,12 @@
 import os
 import re
 import csv
+import hmac
+import math
 import uuid
 import time
 import shutil
+import secrets
 import tempfile
 from functools import wraps
 from datetime import datetime, timezone
@@ -38,6 +41,39 @@ import logging
 logger = logging.getLogger(__name__)
 
 admin_bp = Blueprint("admin", __name__, template_folder="../templates")
+
+
+def _get_csrf_token() -> str:
+    """Menghasilkan atau mengembalikan token CSRF berbasis sesi administrator."""
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+@admin_bp.app_context_processor
+def _inject_admin_csrf():
+    return {"csrf_token": _get_csrf_token}
+
+
+@admin_bp.before_request
+def _verify_admin_csrf():
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return None
+    csrf_enabled = current_app.config.get(
+        "WTF_CSRF_ENABLED", not current_app.config.get("TESTING", False)
+    )
+    if not csrf_enabled:
+        return None
+    session_token = session.get("_csrf_token") or ""
+    req_token = request.form.get("csrf_token") or request.headers.get("X-CSRFToken") or ""
+    if not session_token or not req_token or not hmac.compare_digest(session_token, req_token):
+        if request.is_json:
+            return jsonify({"status": "error", "message": "Token CSRF tidak valid."}), 403
+        flash("Sesi formulir tidak valid atau kedaluwarsa. Silakan coba lagi.", "danger")
+        return redirect(url_for("admin.login" if "admin_id" not in session else "admin.dashboard")), 403
+    return None
 
 def _sync_locations_for_model(model_obj):
     """Menyelaraskan MasterLocation dan MarketStatistic dengan dataset milik model aktif."""
@@ -112,7 +148,7 @@ def login():
     return render_template("admin/login.html")
 
 
-@admin_bp.route("/logout", methods=["GET", "POST"])
+@admin_bp.route("/logout", methods=["POST"])
 def logout():
     admin_id = session.get("admin_id")
     if admin_id:
@@ -480,20 +516,32 @@ def quick_predict():
     city = request.form.get("city", "").strip()
     district = request.form.get("district", "").strip()
 
-    if not city or not district:
-        first_loc = MasterLocation.query.first()
-        if first_loc:
-            city = city or first_loc.city
-            district = district or first_loc.district
-    
+    if not city or not district or len(city) > 50 or len(district) > 50:
+        flash("Kota dan kecamatan wajib diisi (maksimal 50 karakter).", "danger")
+        return redirect(url_for("admin.dashboard"))
+
     try:
-        surface_area = float(request.form.get("surface_area", 120.0))
-        building_area = float(request.form.get("building_area", 140.0))
-        bed = int(request.form.get("bed", 3))
-        bath = int(request.form.get("bath", 2))
-        carport = int(request.form.get("carport", 1))
+        surface_area = float(request.form.get("surface_area", ""))
+        building_area = float(request.form.get("building_area", ""))
+        bed = int(request.form.get("bed", ""))
+        bath = int(request.form.get("bath", ""))
+        carport = int(request.form.get("carport", ""))
     except (ValueError, TypeError):
-        flash("Parameter numerik tidak valid.", "danger")
+        flash("Semua parameter spesifikasi properti wajib diisi dengan angka valid.", "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    if (
+        not math.isfinite(surface_area)
+        or not math.isfinite(building_area)
+        or surface_area < 1
+        or surface_area > 999999.99
+        or building_area < 1
+        or building_area > 999999.99
+        or bed < 0
+        or bath < 0
+        or carport < 0
+    ):
+        flash("Nilai luas minimal 1 m² dan jumlah kamar/carport minimal 0.", "danger")
         return redirect(url_for("admin.dashboard"))
 
     # Eksekusi inferensi menggunakan model ML riil (XGBoost Pipeline)

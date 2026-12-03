@@ -1,3 +1,4 @@
+import re
 from flask import Blueprint, request, jsonify, current_app
 from app.extensions import db, bcrypt
 from app.models.user import User
@@ -18,10 +19,12 @@ def register():
     fcm_token = data.get("fcm_token")
 
     # Validasi input batas minimal & skema
-    if not full_name or len(full_name) < 3:
-        return jsonify({"status": "error", "message": "Nama lengkap minimal 3 karakter"}), 400
-    if not email or "@" not in email:
+    if not full_name or len(full_name) < 3 or len(full_name) > 100:
+        return jsonify({"status": "error", "message": "Nama lengkap harus antara 3 hingga 100 karakter"}), 400
+    if not email or len(email) > 100 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         return jsonify({"status": "error", "message": "Format alamat email tidak valid"}), 400
+    if phone_number and len(phone_number) > 20:
+        return jsonify({"status": "error", "message": "Nomor telepon maksimal 20 karakter"}), 400
     if not password or len(password) < 8:
         return jsonify({"status": "error", "message": "Kata sandi minimal 8 karakter"}), 400
     if not confirm_password:
@@ -161,10 +164,26 @@ def update_profile(current_user):
         current_user.password_hash = bcrypt.generate_password_hash(new_password, rounds=12).decode("utf-8")
 
     if full_name is not None and isinstance(full_name, str) and full_name.strip():
-        current_user.full_name = full_name.strip()
+        cleaned_name = full_name.strip()
+        if len(cleaned_name) < 3 or len(cleaned_name) > 100:
+            return jsonify({
+                "status": "error",
+                "error_code": "INVALID_INPUT_SCHEMA",
+                "message": "Nama lengkap harus antara 3 hingga 100 karakter",
+                "details": ["Panjang 'full_name' harus antara 3 dan 100 karakter"]
+            }), 400
+        current_user.full_name = cleaned_name
 
     if phone_number is not None and isinstance(phone_number, str):
-        current_user.phone_number = phone_number.strip()
+        cleaned_phone = phone_number.strip()
+        if len(cleaned_phone) > 20:
+            return jsonify({
+                "status": "error",
+                "error_code": "INVALID_INPUT_SCHEMA",
+                "message": "Nomor telepon maksimal 20 karakter",
+                "details": ["Panjang 'phone_number' maksimal 20 karakter"]
+            }), 400
+        current_user.phone_number = cleaned_phone
 
     try:
         db.session.commit()

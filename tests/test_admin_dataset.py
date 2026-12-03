@@ -832,6 +832,93 @@ def test_training_preprocessing_matches_notebook_rules():
     assert list(cleaned["city"]) == ["Jakarta Selatan", "Jakarta Selatan"]
 
 
+def test_admin_csrf_protection_and_post_only_logout(client, app):
+    """Memverifikasi proteksi CSRF form admin & logout hanya menerima metode POST."""
+    login_admin(client)
+
+    # Logout GET harus ditolak (405)
+    get_logout = client.get("/admin/logout")
+    assert get_logout.status_code == 405
+
+    # Aktifkan CSRF sementara seperti mode produksi
+    prev_csrf = app.config.get("WTF_CSRF_ENABLED")
+    app.config["WTF_CSRF_ENABLED"] = True
+    try:
+        dash_res = client.get("/admin/dashboard")
+        assert dash_res.status_code == 200
+        html = dash_res.get_data(as_text=True)
+
+        # POST tanpa CSRF token harus ditolak 403
+        no_csrf = client.post("/admin/quick-predict", data={
+            "city": "Jakarta Selatan",
+            "district": "Tebet",
+            "surface_area": "100",
+            "building_area": "120",
+            "bed": "3",
+            "bath": "2",
+            "carport": "1",
+        })
+        assert no_csrf.status_code == 403
+
+        # Ekstrak token CSRF dari halaman dashboard dan kirim POST valid
+        import re as _re
+        m = _re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+        assert m is not None
+        token = m.group(1)
+        ok_logout = client.post("/admin/logout", data={"csrf_token": token}, follow_redirects=False)
+        assert ok_logout.status_code == 302
+    finally:
+        if prev_csrf is None:
+            app.config.pop("WTF_CSRF_ENABLED", None)
+        else:
+            app.config["WTF_CSRF_ENABLED"] = prev_csrf
+
+
+def test_split_ratio_and_small_dataset_adj_r2_guards(app, ensure_retrain_dataset):
+    """Memverifikasi _parse_split_ratio aman dari rasio ekstrem & Adjusted R2 aman dari pembagian nol."""
+    from app.services.training_service import TrainingService
+    from app.models.ml import MLModel
+
+    assert TrainingService._parse_split_ratio("0:10") == 0.20
+    assert TrainingService._parse_split_ratio("10:0") == 0.20
+    assert TrainingService._parse_split_ratio("-5:20") == 0.20
+    assert TrainingService._parse_split_ratio("80:20") == 0.20
+
+    # Buat CSV 25 baris dengan 15 kecamatan berbeda (n_test=5 < jumlah fitur encoded) -> tidak boleh ZeroDivisionError
+    import tempfile
+    rows = ["price,bed_rooms,bath_rooms,carport,land_area,building_area,district,city,njop/m2"]
+    for i in range(25):
+        dist = f"Kec_{i % 15}"
+        rows.append(f"{1500000000 + i * 50000000},3,2,1,{100 + i * 3},{80 + i * 2},{dist},Sleman,5000000")
+
+    with app.app_context():
+        existing_ids = {m.id for m in MLModel.query.all()}
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False, encoding="utf-8") as tmp:
+            tmp.write("\n".join(rows) + "\n")
+            tmp_path = tmp.name
+
+        created_id = None
+        try:
+            new_model, eval_data = TrainingService.train_model(
+                dataset_path=tmp_path,
+                split_ratio="80:20",
+                activate_immediately=False,
+                combine_with_base=False,
+            )
+            created_id = str(new_model.id)
+            assert new_model.id not in existing_ids
+            assert "Adjusted R2" in eval_data["Testing"]
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+            if created_id:
+                login_admin(app.test_client())
+                c = app.test_client()
+                c.post("/admin/login", data={"identity": "admin_hanif", "password": "Admin123!"})
+                c.post(f"/admin/delete-model/{created_id}")
+
+
+
 
 
 

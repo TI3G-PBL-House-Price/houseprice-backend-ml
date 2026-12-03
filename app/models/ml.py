@@ -27,7 +27,7 @@ class MLModel(db.Model):
 
     id = db.Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     model_name = db.Column(db.String(100), nullable=False)
-    version = db.Column(db.String(20), nullable=False)
+    version = db.Column(db.String(20), nullable=False, unique=True)
     model_file_path = db.Column(db.String(500), nullable=False)
     algorithm_type = db.Column(db.String(50), nullable=False)
     r2_score = db.Column(db.Numeric(6, 4), nullable=False)

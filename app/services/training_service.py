@@ -71,8 +71,10 @@ class TrainingService:
                 train_part = float(parts[0].strip())
                 test_part = float(parts[1].strip())
                 total = train_part + test_part
-                if total > 0:
-                    return round(test_part / total, 2)
+                if train_part > 0 and test_part > 0 and total > 0:
+                    ratio = round(test_part / total, 2)
+                    if 0.05 <= ratio <= 0.50:
+                        return ratio
         except Exception:
             pass
         return 0.20
@@ -412,7 +414,8 @@ class TrainingService:
         mae_log = float(mean_absolute_error(y_test, y_pred))
         mse_log = float(mean_squared_error(y_test, y_pred))
         rmse_log = float(np.sqrt(mse_log))
-        adj_r2 = float(1 - ((1 - r2) * (n - 1) / (n - jumlah_fitur_encoded - 1)))
+        denom = n - jumlah_fitur_encoded - 1
+        adj_r2 = float(1 - ((1 - r2) * (n - 1) / denom)) if denom > 0 else r2
 
         # Kalkulasi metrik riil langsung dalam skala Rupiah
         y_test_rp = np.expm1(y_test)
