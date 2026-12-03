@@ -517,21 +517,37 @@ def switch_model(model_id):
         _sync_locations_for_model(target_model)
         db.session.commit()
 
+        # Pastikan artefak asli v1.0.0 dibackup sebelum pointer utama ditimpa
+        import shutil
+        artefact_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts"))
+        default_model = os.path.join(artefact_dir, "house_price_xgb_model.pkl")
+        default_eval = os.path.join(artefact_dir, "hasil_xgb.pkl")
+        v1_model_backup = os.path.join(artefact_dir, "house_price_xgb_v1_0_0.pkl")
+        v1_eval_backup = os.path.join(artefact_dir, "hasil_xgb_v1_0_0.pkl")
+        if target_model.version not in ["v1.0.0", "v1.0"]:
+            if os.path.exists(default_model) and not os.path.exists(v1_model_backup):
+                shutil.copy2(default_model, v1_model_backup)
+            if os.path.exists(default_eval) and not os.path.exists(v1_eval_backup):
+                shutil.copy2(default_eval, v1_eval_backup)
+
         # Salin file spesifik model ini ke house_price_xgb_model.pkl jika ada
-        if target_model.model_file_path:
-            src = os.path.normpath(os.path.join(current_app.root_path, "..", target_model.model_file_path))
-            dst = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts", "house_price_xgb_model.pkl"))
-            if os.path.exists(src) and src != dst:
-                import shutil
-                shutil.copy2(src, dst)
+        ver_slug = target_model.version.replace(".", "_")
+        src = (
+            v1_model_backup
+            if target_model.version in ["v1.0.0", "v1.0"] and os.path.exists(v1_model_backup)
+            else (
+                os.path.normpath(os.path.join(current_app.root_path, "..", target_model.model_file_path))
+                if target_model.model_file_path
+                else None
+            )
+        )
+        if src and os.path.exists(src) and src != default_model:
+            shutil.copy2(src, default_model)
 
         # Salin juga hasil_xgb_{version}.pkl ke hasil_xgb.pkl jika ada
-        ver_slug = target_model.version.replace(".", "_")
-        eval_src = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts", f"hasil_xgb_{ver_slug}.pkl"))
-        eval_dst = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts", "hasil_xgb.pkl"))
-        if os.path.exists(eval_src):
-            import shutil
-            shutil.copy2(eval_src, eval_dst)
+        eval_src = os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl")
+        if os.path.exists(eval_src) and eval_src != default_eval:
+            shutil.copy2(eval_src, default_eval)
 
         # Invalidate in-memory cache agar model baru langsung termuat pada inferensi berikutnya
         MLService.reset_cache()
