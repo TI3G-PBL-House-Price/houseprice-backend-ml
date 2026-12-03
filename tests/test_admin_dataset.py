@@ -58,17 +58,30 @@ def test_admin_dashboard_renders_dataset_manager(client):
     assert "UNGGAH DATASET CSV" in html
 
 
-def test_admin_upload_dataset_success(client, app):
+def test_admin_upload_dataset_success(client, app, ensure_retrain_dataset):
     """
     Memverifikasi unggah berkas CSV baru:
     - File tersimpan di uploads/datasets
     - Metadata tercatat di dataset_metadata
-    - MasterLocation & MarketStatistic tersinkronisasi dari CSV
+    - MasterLocation & MarketStatistic milik model aktif tetap terjaga
     - Audit log tercatat di system_audit_logs
+    - Model baru hasil auto-retraining dibersihkan setelah pengujian
     """
     login_admin(client)
 
     with app.app_context():
+        from app.models.ml import MLModel
+        orig_active = MLModel.query.filter_by(is_active=True).first()
+        orig_active_id = str(orig_active.id) if orig_active else None
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        v1_id = str(v1_model.id) if v1_model else None
+
+    if v1_id and (not orig_active_id or orig_active_id != v1_id):
+        client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        existing_model_ids = {m.id for m in MLModel.query.all()}
         saved_locs, saved_stats = _snapshot_market_tables()
 
     csv_content = (
@@ -95,6 +108,7 @@ def test_admin_upload_dataset_success(client, app):
 
     # Verifikasi record di database
     with app.app_context():
+        from app.models.ml import MLModel
         record = DatasetMetadata.query.filter_by(file_name=unique_filename).first()
         assert record is not None
         assert record.total_records == 3
@@ -109,6 +123,13 @@ def test_admin_upload_dataset_success(client, app):
         assert audit is not None
         assert unique_filename in audit.description
 
+        new_models = [m for m in MLModel.query.all() if m.id not in existing_model_ids]
+        new_model_ids = [str(m.id) for m in new_models]
+
+    for mid in new_model_ids:
+        client.post(f"/admin/delete-model/{mid}", follow_redirects=True)
+
+    with app.app_context():
         # Cleanup berkas sementara dan record uji coba agar basis data & direktori tetap bersih
         uploaded_path = os.path.join(app.root_path, "..", "uploads", "datasets", unique_filename)
         if os.path.exists(uploaded_path):
@@ -116,10 +137,17 @@ def test_admin_upload_dataset_success(client, app):
                 os.remove(uploaded_path)
             except OSError:
                 pass
-        db.session.delete(record)
-        db.session.delete(audit)
+        rec = DatasetMetadata.query.filter_by(file_name=unique_filename).first()
+        if rec:
+            db.session.delete(rec)
+        aud = SystemAuditLog.query.filter_by(id=audit.id).first()
+        if aud:
+            db.session.delete(aud)
         db.session.commit()
         _restore_market_tables(saved_locs, saved_stats)
+
+    if orig_active_id and v1_id and orig_active_id != v1_id:
+        client.post(f"/admin/switch-model/{orig_active_id}", follow_redirects=True)
 
 
 def test_admin_upload_dataset_invalid_format(client):
@@ -233,6 +261,11 @@ def test_admin_retrain_model_flow(client, app, ensure_retrain_dataset):
     """Memverifikasi pemicu pelatihan ulang model (retrain) dan switch model."""
     login_admin(client)
 
+    with app.app_context():
+        from app.models.ml import MLModel
+        orig_active = MLModel.query.filter_by(is_active=True).first()
+        orig_active_id = str(orig_active.id) if orig_active else None
+
     # 1. Trigger retrain via JSON API
     response = client.post("/admin/retrain", json={"split_ratio": "80:20"})
     assert response.status_code == 201
@@ -262,6 +295,9 @@ def test_admin_retrain_model_flow(client, app, ensure_retrain_dataset):
     assert del_res.status_code == 200
     assert "berhasil dihapus" in del_res.get_data(as_text=True)
 
+    if orig_active_id and orig_active_id != v1_id:
+        client.post(f"/admin/switch-model/{orig_active_id}", follow_redirects=True)
+
 
 def test_admin_delete_model_flow(client, app, ensure_retrain_dataset):
     """Memverifikasi penghapusan model ML (Opsi B): proteksi model utama, proteksi model aktif, dan sukses hapus model standby."""
@@ -269,6 +305,8 @@ def test_admin_delete_model_flow(client, app, ensure_retrain_dataset):
 
     with app.app_context():
         from app.models.ml import MLModel
+        orig_active = MLModel.query.filter_by(is_active=True).first()
+        orig_active_id = str(orig_active.id) if orig_active else None
         v1_model = MLModel.query.filter_by(version="v1.0.0").first()
         assert v1_model is not None
         v1_id = str(v1_model.id)
@@ -312,6 +350,9 @@ def test_admin_delete_model_flow(client, app, ensure_retrain_dataset):
         audit = SystemAuditLog.query.filter_by(action_type="MODEL_DELETE").first()
         assert audit is not None
 
+    if orig_active_id and orig_active_id != v1_id:
+        client.post(f"/admin/switch-model/{orig_active_id}", follow_redirects=True)
+
 
 def test_admin_upload_switch_delete_location_sync(client, app, ensure_retrain_dataset):
     """
@@ -326,6 +367,8 @@ def test_admin_upload_switch_delete_location_sync(client, app, ensure_retrain_da
 
     with app.app_context():
         from app.models.ml import MLModel
+        orig_active = MLModel.query.filter_by(is_active=True).first()
+        orig_active_id = str(orig_active.id) if orig_active else None
         v1_model = MLModel.query.filter_by(version="v1.0.0").first()
         assert v1_model is not None
         v1_id = str(v1_model.id)
@@ -390,5 +433,128 @@ def test_admin_upload_switch_delete_location_sync(client, app, ensure_retrain_da
         leftover_path = os.path.join(app.root_path, "..", "uploads", "datasets", unique_filename)
         if os.path.exists(leftover_path):
             os.remove(leftover_path)
+
+    if orig_active_id and orig_active_id != v1_id:
+        client.post(f"/admin/switch-model/{orig_active_id}", follow_redirects=True)
+
+
+def test_admin_chained_upload_combines_active_model_dataset(client, app, ensure_retrain_dataset):
+    """
+    Memverifikasi alur berantai:
+    - Saat v1.0.0 aktif, upload dataset Jogja -> model baru M1 dilatih dari (dataset v1.0.0 + Jogja),
+      Dataset_File menunjuk ke master M1 (bukan Jogja saja), dan saat diaktifkan memuat Jakarta + Jogja.
+    - Saat M1 aktif, upload dataset Bandung -> model baru M2 dilatih dari (dataset M1 + Bandung),
+      sehingga memuat Jakarta + Jogja + Bandung.
+    """
+    import joblib
+    login_admin(client)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        orig_active = MLModel.query.filter_by(is_active=True).first()
+        orig_active_id = str(orig_active.id)
+        v1_model = MLModel.query.filter_by(version="v1.0.0").first()
+        assert v1_model is not None
+        v1_id = str(v1_model.id)
+        existing_ids = {m.id for m in MLModel.query.all()}
+
+    client.post(f"/admin/switch-model/{v1_id}", follow_redirects=True)
+
+    jogja_csv = (
+        b"price,bed,bath,carport,surface_area,building_area,district,city,njop/m2\n"
+        b"1200000000,3,2,1,110,90,Depok,Sleman,4500000\n"
+        b"1500000000,4,3,1,130,110,Gondokusuman,Kota Yogyakarta,6000000\n"
+    )
+    jogja_file = f"jogja_chain_{uuid.uuid4().hex[:6]}.csv"
+    res1 = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(jogja_csv), jogja_file),
+            "split_ratio": "80:20",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res1.status_code == 200
+    html1 = res1.get_data(as_text=True)
+    assert "digabungkan dengan dataset lama" in html1
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        m1_list = [m for m in MLModel.query.all() if m.id not in existing_ids]
+        assert len(m1_list) == 1
+        m1 = m1_list[0]
+        m1_id = str(m1.id)
+        m1_slug = m1.version.replace(".", "_")
+        ev1 = joblib.load(os.path.join(app.root_path, "..", "models_artefacts", f"hasil_xgb_{m1_slug}.pkl"))
+        jogja_stem = os.path.splitext(jogja_file)[0]
+        assert ev1["Dataset_File"] == f"jakarta_house_v3+{jogja_stem}.csv"
+        assert ev1["counts"]["added_count"] == 2
+        assert ev1["counts"]["total_count"] == ev1["counts"]["base_count"] + 2
+        assert ev1["Raw_Dataset_Rows"] == ev1["counts"]["raw_base_count"] + 2
+        m1_total = ev1["counts"]["total_count"]
+        m1_raw_total = ev1["Raw_Dataset_Rows"]
+
+    # Aktifkan M1 -> harus berisi Jakarta + Sleman + Kota Yogyakarta
+    client.post(f"/admin/switch-model/{m1_id}", follow_redirects=True)
+    with app.app_context():
+        assert MasterLocation.query.filter_by(city="Sleman", district="Depok").first() is not None
+        assert MasterLocation.query.filter_by(city="Jakarta Pusat", district="Menteng").first() is not None
+
+    # Upload Bandung saat M1 aktif -> harus digabung dengan dataset M1 (Jakarta + Jogja + Bandung)
+    bandung_csv = (
+        b"price,bed,bath,carport,surface_area,building_area,district,city,njop/m2\n"
+        b"1800000000,3,2,1,120,100,Coblong,Kota Bandung,7000000\n"
+    )
+    bandung_file = f"bandung_chain_{uuid.uuid4().hex[:6]}.csv"
+    res2 = client.post(
+        "/admin/dataset/upload",
+        data={
+            "dataset_file": (io.BytesIO(bandung_csv), bandung_file),
+            "split_ratio": "80:20",
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res2.status_code == 200
+    assert "digabungkan dengan dataset lama" in res2.get_data(as_text=True)
+
+    with app.app_context():
+        from app.models.ml import MLModel
+        m2_list = [m for m in MLModel.query.all() if m.id not in existing_ids and str(m.id) != m1_id]
+        assert len(m2_list) == 1
+        m2 = m2_list[0]
+        m2_id = str(m2.id)
+        m2_slug = m2.version.replace(".", "_")
+        ev2 = joblib.load(os.path.join(app.root_path, "..", "models_artefacts", f"hasil_xgb_{m2_slug}.pkl"))
+        bandung_stem = os.path.splitext(bandung_file)[0]
+        assert ev2["Dataset_File"] == f"jakarta_house_v3+{jogja_stem}+{bandung_stem}.csv"
+        assert ev2["counts"]["base_count"] == m1_total
+        assert ev2["counts"]["added_count"] == 1
+        assert ev2["counts"]["total_count"] == m1_total + 1
+        assert ev2["Raw_Dataset_Rows"] == m1_raw_total + 1
+
+    # Aktifkan M2 -> harus berisi Jakarta + Sleman + Kota Bandung
+    client.post(f"/admin/switch-model/{m2_id}", follow_redirects=True)
+    with app.app_context():
+        assert MasterLocation.query.filter_by(city="Kota Bandung", district="Coblong").first() is not None
+        assert MasterLocation.query.filter_by(city="Sleman", district="Depok").first() is not None
+        assert MasterLocation.query.filter_by(city="Jakarta Pusat", district="Menteng").first() is not None
+
+    # Bersihkan M2 & M1 dan kembalikan ke model aktif semula
+    client.post(f"/admin/switch-model/{orig_active_id}", follow_redirects=True)
+    client.post(f"/admin/delete-model/{m2_id}", follow_redirects=True)
+    client.post(f"/admin/delete-model/{m1_id}", follow_redirects=True)
+
+    with app.app_context():
+        for fn in (jogja_file, bandung_file):
+            meta = DatasetMetadata.query.filter_by(file_name=fn).first()
+            if meta:
+                db.session.delete(meta)
+            fp = os.path.join(app.root_path, "..", "uploads", "datasets", fn)
+            if os.path.exists(fp):
+                os.remove(fp)
+        db.session.commit()
+
 
 

@@ -172,6 +172,36 @@ def dashboard():
 
     if not dataset:
         dataset = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).first()
+
+    # Hitung jumlah data bersih setelah preprocessing (dari metadata evaluasi model aktif)
+    raw_dataset_rows = int(dataset.total_records) if dataset and dataset.total_records else 0
+    active_dataset_rows = raw_dataset_rows
+    if active_model:
+        ver_slug = active_model.version.replace(".", "_")
+        artefact_dir = os.path.join(current_app.root_path, "..", "models_artefacts")
+        eval_candidates = (
+            [os.path.join(artefact_dir, "hasil_xgb.pkl")]
+            if active_model.version in ["v1.0.0", "v1.0"]
+            else [
+                os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl"),
+                os.path.join(artefact_dir, "hasil_xgb.pkl"),
+            ]
+        )
+        for ev_path in eval_candidates:
+            if os.path.exists(ev_path):
+                try:
+                    import joblib
+                    ev_data = joblib.load(ev_path)
+                    clean_total = ev_data.get("Total_Dataset_Rows")
+                    raw_total = ev_data.get("Raw_Dataset_Rows")
+                    if clean_total:
+                        active_dataset_rows = int(clean_total)
+                    if raw_total:
+                        raw_dataset_rows = int(raw_total)
+                    if clean_total or raw_total:
+                        break
+                except Exception:
+                    pass
     prediction_logs = PredictionLog.query.order_by(PredictionLog.created_at.desc()).limit(15).all()
     audit_logs = SystemAuditLog.query.order_by(SystemAuditLog.created_at.desc()).limit(10).all()
     market_stats = MarketStatistic.query.filter(MarketStatistic.district.is_(None)).all()
@@ -233,6 +263,8 @@ def dashboard():
         active_model=active_model,
         models=all_models,
         dataset=dataset,
+        active_dataset_rows=active_dataset_rows,
+        raw_dataset_rows=raw_dataset_rows,
         all_datasets=all_datasets,
         preview_headers=preview_headers,
         preview_rows=preview_rows,
@@ -533,39 +565,7 @@ def switch_model(model_id):
         _sync_locations_for_model(target_model)
         db.session.commit()
 
-        # Pastikan artefak asli v1.0.0 dibackup sebelum pointer utama ditimpa
-        import shutil
-        artefact_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts"))
-        default_model = os.path.join(artefact_dir, "house_price_xgb_model.pkl")
-        default_eval = os.path.join(artefact_dir, "hasil_xgb.pkl")
-        v1_model_backup = os.path.join(artefact_dir, "house_price_xgb_v1_0_0.pkl")
-        v1_eval_backup = os.path.join(artefact_dir, "hasil_xgb_v1_0_0.pkl")
-        if target_model.version not in ["v1.0.0", "v1.0"]:
-            if os.path.exists(default_model) and not os.path.exists(v1_model_backup):
-                shutil.copy2(default_model, v1_model_backup)
-            if os.path.exists(default_eval) and not os.path.exists(v1_eval_backup):
-                shutil.copy2(default_eval, v1_eval_backup)
-
-        # Salin file spesifik model ini ke house_price_xgb_model.pkl jika ada
-        ver_slug = target_model.version.replace(".", "_")
-        src = (
-            v1_model_backup
-            if target_model.version in ["v1.0.0", "v1.0"] and os.path.exists(v1_model_backup)
-            else (
-                os.path.normpath(os.path.join(current_app.root_path, "..", target_model.model_file_path))
-                if target_model.model_file_path
-                else None
-            )
-        )
-        if src and os.path.exists(src) and src != default_model:
-            shutil.copy2(src, default_model)
-
-        # Salin juga hasil_xgb_{version}.pkl ke hasil_xgb.pkl jika ada
-        eval_src = os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl")
-        if os.path.exists(eval_src) and eval_src != default_eval:
-            shutil.copy2(eval_src, default_eval)
-
-        # Invalidate in-memory cache agar model baru langsung termuat pada inferensi berikutnya
+        # Invalidate in-memory cache agar MLService langsung memuat target_model.model_file_path
         MLService.reset_cache()
 
         flash(f"Model aktif berhasil dialihkan ke: {target_model.model_name} ({target_model.version}).", "success")
@@ -635,8 +635,22 @@ def delete_model(model_id):
         if dataset_to_clean:
             candidates_to_clean.append(dataset_to_clean)
 
+        # Kumpulkan dataset yang masih dipakai model lain agar tidak terhapus
+        used_by_others = set()
+        for other in MLModel.query.filter(MLModel.id != target_model.id).all():
+            other_slug = other.version.replace(".", "_")
+            other_ev = os.path.join(artefact_dir, f"hasil_xgb_{other_slug}.pkl")
+            if os.path.exists(other_ev):
+                try:
+                    import joblib
+                    ev_o = joblib.load(other_ev)
+                    if ev_o.get("Dataset_File"):
+                        used_by_others.add(ev_o["Dataset_File"])
+                except Exception:
+                    pass
+
         for ds_name in dict.fromkeys(candidates_to_clean):
-            if ds_name in ["jakarta_house_v3.csv", "jakarta_house_master.csv"]:
+            if ds_name in ["jakarta_house_v3.csv", "jakarta_house_master.csv"] or ds_name in used_by_others:
                 continue
             ds_path = os.path.join(upload_dir, ds_name)
             if os.path.exists(ds_path):

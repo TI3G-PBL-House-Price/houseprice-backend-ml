@@ -77,6 +77,7 @@ class TrainingService:
                 if os.path.exists(base_v3_path):
                     return base_v3_path
             else:
+                # Prioritaskan Dataset_File resmi dari metadata evaluasi model ini
                 eval_file = os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl")
                 if os.path.exists(eval_file):
                     try:
@@ -100,32 +101,61 @@ class TrainingService:
             return master_path
         return None
 
+    @staticmethod
+    def _resolve_base_raw_rows(base_model=None, base_file: str = None) -> int:
+        """Mengembalikan total baris mentah (sebelum deduplikasi) milik model/dataset acuan."""
+        artefact_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "models_artefacts"))
+        if base_model is None:
+            base_model = MLModel.query.filter_by(is_active=True).first()
+
+        if base_model is not None:
+            ver = base_model.version or ""
+            ver_slug = ver.replace(".", "_")
+            eval_candidates = (
+                [os.path.join(artefact_dir, "hasil_xgb.pkl")]
+                if ver in ["v1.0.0", "v1.0"]
+                else [os.path.join(artefact_dir, f"hasil_xgb_{ver_slug}.pkl")]
+            )
+            for ev_path in eval_candidates:
+                if os.path.exists(ev_path):
+                    try:
+                        ev = joblib.load(ev_path)
+                        if ev.get("Raw_Dataset_Rows"):
+                            return int(ev["Raw_Dataset_Rows"])
+                    except Exception:
+                        pass
+
+        if base_file and os.path.exists(base_file):
+            try:
+                return int(len(pd.read_csv(base_file)))
+            except Exception:
+                pass
+        return 0
+
     @classmethod
     def get_or_combine_dataset(
         cls,
         new_dataset_path: str = None,
         base_dataset_path: str = None,
         target_version: str = None,
-    ) -> tuple[pd.DataFrame, int, int, str]:
+        base_model=None,
+    ) -> tuple[pd.DataFrame, int, int, str, int, int, int]:
         """
         Menggabungkan dataset acuan dari model yang dipilih (Data Lama) dengan dataset baru (Data Baru).
+        Menghasilkan berkas gabungan bernama `<namadataawal>+<databaru>.csv`.
         """
         upload_dir = os.path.normpath(os.path.join(current_app.root_path, "..", "uploads", "datasets"))
         os.makedirs(upload_dir, exist_ok=True)
-        ver_slug = target_version.replace(".", "_") if target_version else ""
-        master_filename = (
-            f"jakarta_house_master_{ver_slug}.csv"
-            if target_version and target_version not in ["v1.0.0", "v1.0"]
-            else "jakarta_house_master.csv"
-        )
-        master_path = os.path.join(upload_dir, master_filename)
         base_v3_path = os.path.join(upload_dir, "jakarta_house_v3.csv")
+
+        if base_model is None:
+            base_model = MLModel.query.filter_by(is_active=True).first()
 
         # 1. Tentukan berkas acuan data lama dari model aktif/terpilih
         if base_dataset_path and os.path.exists(base_dataset_path):
             base_file = base_dataset_path
         else:
-            base_file = cls.resolve_model_dataset_path()
+            base_file = cls.resolve_model_dataset_path(base_model)
             if not base_file and os.path.exists(base_v3_path):
                 base_file = base_v3_path
 
@@ -140,16 +170,27 @@ class TrainingService:
             "njop_per_m2": "njop/m2",
         }
 
-        # 2. Muat data acuan lama jika ada
+        def _prepare_df(raw_df: pd.DataFrame) -> pd.DataFrame:
+            prepared = raw_df.copy()
+            prepared.columns = [str(c).strip() for c in prepared.columns]
+            prepared = prepared.drop(columns=["index"], errors="ignore")
+            prepared = prepared.rename(columns={k: v for k, v in column_map.items() if k in prepared.columns})
+            return prepared.drop_duplicates().reset_index(drop=True)
+
+        # 2. Muat & bersihkan data acuan lama dari model terpilih
         if base_file and os.path.exists(base_file):
-            df_base = pd.read_csv(base_file)
-            df_base = df_base.rename(columns={k: v for k, v in column_map.items() if k in df_base.columns})
+            raw_base_df = pd.read_csv(base_file)
+            raw_base_count = cls._resolve_base_raw_rows(base_model, base_file) or len(raw_base_df)
+            df_base = _prepare_df(raw_base_df)
             base_count = len(df_base)
         else:
             df_base = pd.DataFrame()
             base_count = 0
+            raw_base_count = 0
 
-        # 3. Muat data baru jika diberikan
+        # 3. Muat data baru jika diberikan dan gabungkan dengan data acuan model terpilih
+        has_new_dataset = False
+        raw_new_count = 0
         if new_dataset_path and os.path.exists(new_dataset_path):
             abs_new_path = os.path.abspath(new_dataset_path)
             abs_base_path = os.path.abspath(base_file) if base_file else ""
@@ -158,39 +199,61 @@ class TrainingService:
                 combined_df = df_base.copy()
                 added_count = 0
             else:
-                df_new = pd.read_csv(new_dataset_path)
-                df_new = df_new.rename(columns={k: v for k, v in column_map.items() if k in df_new.columns})
-                raw_new_count = len(df_new)
+                has_new_dataset = True
+                raw_new_df = pd.read_csv(new_dataset_path)
+                raw_new_count = len(raw_new_df)
+                df_new = _prepare_df(raw_new_df)
 
                 if df_base.empty:
                     combined_df = df_new.copy()
-                    added_count = raw_new_count
+                    added_count = len(df_new)
                 else:
-                    # Gabungkan Data Lama + Data Baru
+                    # Gabungkan Data Model Terpilih + Data Baru lalu deduplikasi (02_preprocessing.ipynb Cell 7)
                     combined_df = pd.concat([df_base, df_new], ignore_index=True)
-                    combined_df = combined_df.drop(columns=["index"], errors="ignore")
-                    # Deduplikasi baris (sesuai 02_preprocessing.ipynb Cell 7)
                     combined_df = combined_df.drop_duplicates().reset_index(drop=True)
-
                     added_count = max(0, len(combined_df) - base_count)
         else:
             combined_df = df_base.copy()
-            combined_df = combined_df.drop(columns=["index"], errors="ignore")
-            combined_df = combined_df.drop_duplicates().reset_index(drop=True)
             added_count = 0
 
-        # 4. Simpan akumulasi terbaru ke jakarta_house_master.csv jika ada data baru
-        if not combined_df.empty and (added_count > 0 or not os.path.exists(master_path)):
-            try:
-                save_df = combined_df.copy()
-                if "index" in save_df.columns:
-                    save_df["index"] = range(1, len(save_df) + 1)
-                save_df.to_csv(master_path, index=False)
-                logger.info(f"[TRAINING] Master dataset disimpan di {master_path}: {len(save_df)} baris.")
-            except Exception as e:
-                logger.warning(f"[TRAINING] Gagal menyimpan jakarta_house_master.csv: {e}")
+        raw_total_count = raw_base_count + raw_new_count
 
-        return combined_df, base_count, added_count, master_path
+        # Tentukan nama file gabungan: namadataawal+databaru.csv (misal jakarta_house_v3+jogja_house_dummy.csv)
+        if has_new_dataset and base_file and os.path.exists(base_file):
+            base_stem = os.path.splitext(os.path.basename(base_file))[0]
+            new_stem = os.path.splitext(os.path.basename(new_dataset_path))[0]
+            combined_stem = f"{base_stem}+{new_stem}"
+            if len(combined_stem) > 200:
+                combined_stem = combined_stem[:200]
+            master_filename = f"{combined_stem}.csv"
+        elif base_file and os.path.exists(base_file):
+            master_filename = os.path.basename(base_file)
+        elif new_dataset_path:
+            master_filename = os.path.basename(new_dataset_path)
+        else:
+            ver_slug = target_version.replace(".", "_") if target_version else ""
+            master_filename = (
+                f"jakarta_house_master_{ver_slug}.csv"
+                if target_version and target_version not in ["v1.0.0", "v1.0"]
+                else "jakarta_house_master.csv"
+            )
+
+        master_path = os.path.join(upload_dir, master_filename)
+
+        # 4. Simpan akumulasi terbaru ke berkas gabungan hanya bila ada file baru (jangan pernah timpa jakarta_house_v3.csv)
+        is_base_v3 = os.path.abspath(master_path) == os.path.abspath(base_v3_path)
+        if (
+            not combined_df.empty
+            and not is_base_v3
+            and (has_new_dataset or not os.path.exists(master_path))
+        ):
+            try:
+                combined_df.to_csv(master_path, index=False)
+                logger.info(f"[TRAINING] Dataset gabungan disimpan di {master_path}: {len(combined_df)} baris bersih ({raw_total_count} mentah).")
+            except Exception as e:
+                logger.warning(f"[TRAINING] Gagal menyimpan {master_path}: {e}")
+
+        return combined_df, base_count, added_count, master_path, raw_base_count, raw_new_count, raw_total_count
 
     @classmethod
     def train_model(
@@ -209,7 +272,7 @@ class TrainingService:
         """
         # 1. Tentukan versi berikutnya lalu gabungkan dataset model terpilih + dataset baru
         new_version = cls._generate_next_version()
-        df, base_count, added_count, master_path = cls.get_or_combine_dataset(
+        df, base_count, added_count, master_path, raw_base_count, raw_new_count, raw_total_count = cls.get_or_combine_dataset(
             new_dataset_path=dataset_path,
             base_dataset_path=base_dataset_path,
             target_version=new_version,
@@ -223,12 +286,14 @@ class TrainingService:
             f"Data baru: {added_count} baris, Total data: {len(df)} baris."
         )
 
-        # 2. Standardisasi nama kolom & kelengkapan fitur
+        # 2. Standardisasi nama kolom & kelengkapan fitur (02_preprocessing.ipynb Cell 3 & 5)
         df = df.drop(columns=["index"], errors="ignore").copy()
+        df.columns = [str(c).strip() for c in df.columns]
         column_map = {
             "bed": "bed_rooms",
             "bath": "bath_rooms",
             "surface_area": "land_area",
+            "surface": "land_area",
             "land": "land_area",
             "building": "building_area",
             "njop": "njop/m2",
@@ -250,7 +315,7 @@ class TrainingService:
             else:
                 df[c] = pd.to_numeric(df[c], errors="coerce").fillna(1.0)
 
-        # Deduplikasi baris (sesuai 02_preprocessing.ipynb Cell 7)
+        # Deduplikasi baris setelah imputasi median (sesuai 02_preprocessing.ipynb Cell 7)
         df = df.drop_duplicates().reset_index(drop=True)
 
         if len(df) < 20:
@@ -365,14 +430,19 @@ class TrainingService:
         default_model_path = os.path.join(artefact_dir, default_model_filename)
         default_eval_path = os.path.join(artefact_dir, default_eval_filename)
 
-        # Simpan ke berkas model
+        # Simpan ke berkas model spesifik versi (jangan pernah timpa file utama v1.0.0 bila sudah ada)
         joblib.dump(model_pipeline, version_model_path)
-        if (activate_immediately or not os.path.exists(default_model_path)) and version_model_path != default_model_path:
+        if not os.path.exists(default_model_path) and version_model_path != default_model_path:
             joblib.dump(model_pipeline, default_model_path)
 
+        has_combined_master = (
+            (base_count > 0 and dataset_path and os.path.abspath(dataset_path) != os.path.abspath(master_path))
+            or added_count > 0
+            or not dataset_path
+        )
         dataset_used_name = (
             os.path.basename(master_path)
-            if (added_count > 0 or not dataset_path) and os.path.exists(master_path)
+            if has_combined_master and os.path.exists(master_path)
             else (os.path.basename(dataset_path) if dataset_path else "jakarta_house_v3.csv")
         )
 
@@ -400,6 +470,7 @@ class TrainingService:
                 "RMSE_log": round(rmse_log, 4),
             },
             "Total_Dataset_Rows": len(df),
+            "Raw_Dataset_Rows": raw_total_count,
             "Train_Rows": len(X_train),
             "Test_Rows": len(X_test),
             "Trained_At": datetime.now(timezone.utc).isoformat(),
@@ -407,10 +478,13 @@ class TrainingService:
                 "base_count": base_count,
                 "added_count": added_count,
                 "total_count": len(df),
+                "raw_base_count": raw_base_count,
+                "raw_new_count": raw_new_count,
+                "raw_total_count": raw_total_count,
             },
         }
         joblib.dump(eval_data, version_eval_path)
-        if (activate_immediately or not os.path.exists(default_eval_path)) and version_eval_path != default_eval_path:
+        if not os.path.exists(default_eval_path) and version_eval_path != default_eval_path:
             joblib.dump(eval_data, default_eval_path)
 
         # 9. Dapatkan Admin ID
@@ -443,8 +517,13 @@ class TrainingService:
         )
         db.session.add(new_model)
 
-        # Catat metadata dataset gabungan untuk model retrained jika file gabungan terbentuk
-        if added_count > 0 and os.path.exists(master_path) and new_version not in ["v1.0.0", "v1.0"]:
+        # Catat metadata dataset gabungan untuk model retrained jika file gabungan terbentuk (selain berkas bawaan v3)
+        if (
+            (added_count > 0 or has_combined_master)
+            and os.path.exists(master_path)
+            and os.path.basename(master_path) != "jakarta_house_v3.csv"
+            and new_version not in ["v1.0.0", "v1.0"]
+        ):
             master_name = os.path.basename(master_path)
             existing_meta = DatasetMetadata.query.filter_by(file_name=master_name).first()
             master_size = os.path.getsize(master_path)

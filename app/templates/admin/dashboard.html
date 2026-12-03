@@ -185,9 +185,12 @@
                     <span class="text-indigo-400 bg-indigo-950/50 border border-indigo-800/80 px-1.5 py-0.5 rounded text-[10px]">POSTGRES</span>
                 </div>
                 <div class="mt-2.5">
-                    <div class="flex items-baseline space-x-2 font-mono">
-                        <span class="text-xl font-bold text-white">{{ "{:,}".format(dataset.total_records) if dataset else '0' }}</span>
-                        <span class="text-xs text-zinc-400">baris</span>
+                    <div class="flex items-baseline flex-wrap gap-x-2 font-mono">
+                        <span class="text-xl font-bold text-white">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else ("{:,}".format(dataset.total_records) if dataset else '0') }}</span>
+                        <span class="text-xs text-zinc-400">baris bersih</span>
+                        {% if raw_dataset_rows is defined and raw_dataset_rows > 0 and (raw_dataset_rows != active_dataset_rows or (active_model and active_model.version not in ['v1.0.0', 'v1.0'])) %}
+                        <span class="text-[10px] text-zinc-500">({{ "{:,}".format(raw_dataset_rows) }} mentah)</span>
+                        {% endif %}
                     </div>
                     <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
                         {{ total_locations }} Wilayah • {{ total_tables if total_tables else 9 }} Tabel Relasional
@@ -548,11 +551,14 @@
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 font-mono text-xs">
                                 <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
                                     <span class="text-zinc-500 text-[10px] block">NAMA BERKAS</span>
-                                    <span class="text-zinc-200 font-semibold truncate block mt-1" title="{{ dataset.file_name }}">{{ dataset.file_name }}</span>
+                                    <span class="text-zinc-200 font-semibold break-all text-[11px] leading-snug block mt-1" title="{{ dataset.file_name }}">{{ dataset.file_name }}</span>
                                 </div>
                                 <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
                                     <span class="text-zinc-500 text-[10px] block">VOLUME BARIS</span>
-                                    <span class="text-emerald-400 font-bold text-sm block mt-1">{{ "{:,}".format(dataset.total_records) }}</span>
+                                    <span class="text-emerald-400 font-bold text-sm block mt-1">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else "{:,}".format(dataset.total_records) }} bersih</span>
+                                    {% if raw_dataset_rows is defined and raw_dataset_rows > 0 and (raw_dataset_rows != active_dataset_rows or (active_model and active_model.version not in ['v1.0.0', 'v1.0'])) %}
+                                    <span class="text-zinc-500 text-[10px] block mt-0.5">{{ "{:,}".format(raw_dataset_rows) }} mentah</span>
+                                    {% endif %}
                                 </div>
                                 <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
                                     <span class="text-zinc-500 text-[10px] block">UKURAN BERKAS</span>
