@@ -150,9 +150,25 @@ def dashboard():
     if active_model:
         resolved_ds_path = TrainingService.resolve_model_dataset_path(active_model)
         if resolved_ds_path:
-            dataset = DatasetMetadata.query.filter_by(
-                file_name=os.path.basename(resolved_ds_path)
-            ).first()
+            ds_name = os.path.basename(resolved_ds_path)
+            dataset = DatasetMetadata.query.filter_by(file_name=ds_name).first()
+            if not dataset and os.path.exists(resolved_ds_path):
+                from types import SimpleNamespace
+                from datetime import datetime, timezone
+                try:
+                    with open(resolved_ds_path, mode="r", encoding="utf-8", errors="ignore") as f:
+                        row_count = max(sum(1 for _ in f) - 1, 0)
+                except OSError:
+                    row_count = 0
+                dataset = SimpleNamespace(
+                    file_name=ds_name,
+                    file_path=f"uploads/datasets/{ds_name}",
+                    total_records=row_count,
+                    file_size_bytes=os.path.getsize(resolved_ds_path),
+                    created_at=datetime.fromtimestamp(
+                        os.path.getmtime(resolved_ds_path), tz=timezone.utc
+                    ),
+                )
 
     if not dataset:
         dataset = DatasetMetadata.query.order_by(DatasetMetadata.created_at.desc()).first()
