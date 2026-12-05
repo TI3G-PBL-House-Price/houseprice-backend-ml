@@ -1,3 +1,4 @@
+import math
 import uuid
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
@@ -7,6 +8,17 @@ from app.middlewares.auth_guard import token_required
 from app.services.ml_service import MLService
 
 predict_bp = Blueprint("predict", __name__)
+
+
+def _is_valid_area(value) -> bool:
+    """Memvalidasi luas tanah/bangunan sebagai angka terhingga antara 1 dan 999,999.99 m²."""
+    return (
+        value is not None
+        and not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(value)
+        and 1 <= value <= 999999.99
+    )
 
 
 @predict_bp.route("", methods=["POST"], strict_slashes=False)
@@ -35,22 +47,25 @@ def predict_price(current_user):
         details.append("Field 'city' wajib diisi dengan nama kota/wilayah yang valid")
     else:
         city = city.strip()
+        if len(city) > 50:
+            details.append("Panjang 'city' maksimal 50 karakter")
 
     district = payload.get("district")
     if not district or not isinstance(district, str) or not district.strip():
         details.append("Field 'district' wajib diisi dengan nama kecamatan/kawasan yang valid")
     else:
         district = district.strip()
+        if len(district) > 50:
+            details.append("Panjang 'district' maksimal 50 karakter")
 
-    # Validasi surface_area
+    # Validasi surface_area & building_area
     surface_area = payload.get("surface_area")
-    if surface_area is None or not isinstance(surface_area, (int, float)) or surface_area < 1:
-        details.append("Nilai luas tanah (surface_area) harus berupa angka dan minimal 1 m²")
+    if not _is_valid_area(surface_area):
+        details.append("Nilai luas tanah (surface_area) harus berupa angka terhingga antara 1 dan 999999.99 m²")
 
-    # Validasi building_area
     building_area = payload.get("building_area")
-    if building_area is None or not isinstance(building_area, (int, float)) or building_area < 1:
-        details.append("Nilai luas bangunan (building_area) harus berupa angka dan minimal 1 m²")
+    if not _is_valid_area(building_area):
+        details.append("Nilai luas bangunan (building_area) harus berupa angka terhingga antara 1 dan 999999.99 m²")
 
     # Validasi bed
     bed = payload.get("bed")
