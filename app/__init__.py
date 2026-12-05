@@ -99,7 +99,7 @@ def create_app(config_class=Config):
     @click.option("--password", default="", help="Password baru (8-72 karakter; jika kosong akan diminta interaktif).")
     def reset_admin_password(identity, reset_all, password):
         """Merotasi password administrator di basis data secara aman."""
-        from app.models.admin import Admin
+        from app.models.user import Admin
 
         cleaned_identity = (identity or "").strip().lower()
         if bool(cleaned_identity) == bool(reset_all):

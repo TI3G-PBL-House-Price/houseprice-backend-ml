@@ -2,7 +2,7 @@ import pytest
 from app.config import Config, _DEFAULT_SECRET_KEY, _DEFAULT_JWT_SECRET_KEY
 from app.extensions import db
 from app.middlewares.rate_limit import reset_rate_limiter
-from app.models.admin import Admin
+from app.models.user import Admin
 from tests.test_admin_dataset import login_admin
 
 
