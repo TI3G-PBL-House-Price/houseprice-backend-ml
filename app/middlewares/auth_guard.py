@@ -1,7 +1,10 @@
 import jwt
+import logging
 from functools import wraps
 from flask import request, jsonify, current_app
 from app.models.user import User
+
+logger = logging.getLogger(__name__)
 
 def token_required(f):
     @wraps(f)
@@ -60,10 +63,11 @@ def token_required(f):
                 "status": "error",
                 "message": "Tanda tangan token tidak valid atau telah dimanipulasi"
             }), 401
-        except Exception as e:
+        except Exception:
+            logger.exception("Kesalahan internal saat memverifikasi token JWT")
             return jsonify({
                 "status": "error",
-                "message": f"Terjadi kesalahan otentikasi: {str(e)}"
+                "message": "Terjadi kesalahan internal saat memverifikasi otentikasi"
             }), 401
 
         return f(current_user, *args, **kwargs)

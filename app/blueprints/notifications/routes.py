@@ -1,9 +1,11 @@
 import uuid
+import logging
 from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models.notification import Notification
 from app.middlewares.auth_guard import token_required
 
+logger = logging.getLogger(__name__)
 notifications_bp = Blueprint("notifications", __name__)
 
 
@@ -48,12 +50,13 @@ def get_user_notifications(current_user):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Gagal memuat daftar notifikasi pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal memuat notifikasi pengguna",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
 
@@ -84,13 +87,14 @@ def mark_notification_as_read(current_user, id):
             "message": "Status notifikasi berhasil diperbarui"
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal menandai notifikasi telah dibaca")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal memperbarui status notifikasi",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
 
@@ -116,11 +120,12 @@ def mark_all_notifications_as_read(current_user):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal menandai seluruh notifikasi sebagai dibaca")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal menandai seluruh notifikasi sebagai dibaca",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500

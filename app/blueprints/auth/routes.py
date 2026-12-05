@@ -1,11 +1,14 @@
 import re
+import logging
 from flask import Blueprint, request, jsonify, current_app
 from app.extensions import db, bcrypt
 from app.models.user import User
 from app.utils.jwt_helper import generate_access_token
 from app.middlewares.auth_guard import token_required
+from app.middlewares.rate_limit import rate_limit
 from app.services.notification_service import NotificationService
 
+logger = logging.getLogger(__name__)
 auth_bp = Blueprint("auth", __name__)
 
 def _normalize_phone_number(raw_phone):
@@ -24,16 +27,46 @@ def _normalize_phone_number(raw_phone):
     return cleaned, None
 
 
+def _validate_optional_fcm_token(raw_token):
+    """Memvalidasi fcm_token opsional agar bertipe string dan maksimal 512 karakter."""
+    if raw_token is None:
+        return None, None
+    if not isinstance(raw_token, str):
+        return None, "Format 'fcm_token' harus berupa teks string"
+    cleaned = raw_token.strip()
+    if not cleaned:
+        return None, None
+    if len(cleaned) > 512:
+        return None, "Panjang 'fcm_token' maksimal 512 karakter"
+    return cleaned, None
+
+
 @auth_bp.route("/register", methods=["POST"])
+@rate_limit(limit=10, window_seconds=3600, key_prefix="auth_register", methods=("POST",))
 def register():
-    data = request.get_json() or {}
-    
-    full_name = (data.get("full_name") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
-    confirm_password = data.get("confirm_password") or ""
+    raw_data = request.get_json(silent=True)
+    data = raw_data if isinstance(raw_data, dict) else {}
+
+    raw_full_name = data.get("full_name")
+    raw_email = data.get("email")
+    raw_password = data.get("password")
+    raw_confirm = data.get("confirm_password")
+
+    if any(
+        val is not None and not isinstance(val, str)
+        for val in (raw_full_name, raw_email, raw_password, raw_confirm)
+    ):
+        return jsonify({
+            "status": "error",
+            "message": "Field full_name, email, password, dan confirm_password harus berupa teks string",
+        }), 400
+
+    full_name = (raw_full_name or "").strip()
+    email = (raw_email or "").strip().lower()
+    password = raw_password or ""
+    confirm_password = raw_confirm or ""
     phone_number, phone_err = _normalize_phone_number(data.get("phone_number"))
-    fcm_token = data.get("fcm_token")
+    fcm_token, fcm_err = _validate_optional_fcm_token(data.get("fcm_token"))
 
     # Validasi input batas minimal & skema
     if not full_name or len(full_name) < 3 or len(full_name) > 100:
@@ -42,8 +75,12 @@ def register():
         return jsonify({"status": "error", "message": "Format alamat email tidak valid"}), 400
     if phone_err:
         return jsonify({"status": "error", "message": phone_err}), 400
+    if fcm_err:
+        return jsonify({"status": "error", "message": fcm_err}), 400
     if not password or len(password) < 8:
         return jsonify({"status": "error", "message": "Kata sandi minimal 8 karakter"}), 400
+    if len(password) > 72:
+        return jsonify({"status": "error", "message": "Kata sandi maksimal 72 karakter"}), 400
     if not confirm_password:
         return jsonify({"status": "error", "message": "Konfirmasi kata sandi wajib diisi"}), 400
     if password != confirm_password:
@@ -78,9 +115,10 @@ def register():
             commit=False,
         )
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        return jsonify({"status": "error", "message": f"Gagal mendaftarkan akun: {str(e)}"}), 500
+        logger.exception("Gagal mendaftarkan akun pengguna baru")
+        return jsonify({"status": "error", "message": "Terjadi kesalahan internal saat mendaftarkan akun"}), 500
 
     return jsonify({
         "status": "success",
@@ -96,13 +134,25 @@ def register():
 
 
 @auth_bp.route("/login", methods=["POST"])
+@rate_limit(limit=15, window_seconds=60, key_prefix="auth_login", methods=("POST",))
 def login():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
+    raw_data = request.get_json(silent=True)
+    data = raw_data if isinstance(raw_data, dict) else {}
+
+    raw_email = data.get("email")
+    raw_password = data.get("password")
+    if (raw_email is not None and not isinstance(raw_email, str)) or (
+        raw_password is not None and not isinstance(raw_password, str)
+    ):
+        return jsonify({"status": "error", "message": "Email dan kata sandi wajib berupa teks yang valid"}), 400
+
+    email = (raw_email or "").strip().lower()
+    password = raw_password or ""
 
     if not email or not password:
         return jsonify({"status": "error", "message": "Email dan kata sandi wajib diisi"}), 400
+    if len(password) > 72:
+        return jsonify({"status": "error", "message": "Email atau kata sandi salah"}), 401
 
     user = User.query.filter_by(email=email).first()
 
@@ -113,9 +163,9 @@ def login():
     if not user.is_active:
         return jsonify({"status": "error", "message": "Akun Anda telah dinonaktifkan"}), 403
 
-    # Perbarui fcm_token jika dikirimkan dari mobile
-    fcm_token = data.get("fcm_token")
-    if fcm_token:
+    # Perbarui fcm_token hanya jika valid (string <= 512 karakter)
+    fcm_token, fcm_err = _validate_optional_fcm_token(data.get("fcm_token"))
+    if fcm_token and not fcm_err:
         user.fcm_token = fcm_token
         db.session.commit()
 
@@ -165,8 +215,16 @@ def update_profile(current_user):
     new_password = payload.get("new_password")
 
     # Jika ingin mengganti kata sandi
-    if new_password:
-        if not current_password:
+    if "new_password" in payload and new_password is not None and new_password != "":
+        if not isinstance(new_password, str):
+            return jsonify({
+                "status": "error",
+                "error_code": "INVALID_INPUT_SCHEMA",
+                "message": "Kata sandi baru harus berupa teks string",
+                "details": ["Field 'new_password' harus berupa teks string"]
+            }), 400
+
+        if not current_password or not isinstance(current_password, str):
             return jsonify({
                 "status": "error",
                 "error_code": "INVALID_INPUT_SCHEMA",
@@ -174,7 +232,7 @@ def update_profile(current_user):
                 "details": ["Field 'current_password' tidak boleh kosong jika 'new_password' diisi"]
             }), 400
 
-        if not bcrypt.check_password_hash(current_user.password_hash, current_password):
+        if len(current_password) > 72 or not bcrypt.check_password_hash(current_user.password_hash, current_password):
             return jsonify({
                 "status": "error",
                 "error_code": "INVALID_CREDENTIALS",
@@ -182,15 +240,17 @@ def update_profile(current_user):
                 "details": ["Kata sandi saat ini yang Anda masukkan salah"]
             }), 400
 
-        if len(new_password) < 8:
+        if len(new_password) < 8 or len(new_password) > 72:
             return jsonify({
                 "status": "error",
                 "error_code": "INVALID_INPUT_SCHEMA",
-                "message": "Kata sandi baru minimal 8 karakter",
-                "details": ["Panjang 'new_password' harus minimal 8 karakter"]
+                "message": "Kata sandi baru harus antara 8 hingga 72 karakter",
+                "details": ["Panjang 'new_password' harus antara 8 dan 72 karakter"]
             }), 400
 
         current_user.password_hash = bcrypt.generate_password_hash(new_password, rounds=12).decode("utf-8")
+        # Cabut seluruh token JWT lama agar perangkat sebelumnya wajib login ulang
+        current_user.token_version = int(current_user.token_version or 1) + 1
 
     if "full_name" in payload and full_name is not None:
         if not isinstance(full_name, str):
@@ -223,13 +283,14 @@ def update_profile(current_user):
 
     try:
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal memperbarui profil pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal memperbarui profil pengguna",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
     return jsonify({
@@ -262,13 +323,14 @@ def update_fcm_token(current_user):
     current_user.fcm_token = fcm_token.strip()
     try:
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal menyimpan token FCM pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal menyimpan token FCM",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
     return jsonify({
@@ -285,13 +347,14 @@ def logout(current_user):
     current_user.fcm_token = None
     try:
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal mencabut sesi otentikasi saat logout")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal mencabut sesi otentikasi saat logout",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
     return jsonify({

@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify
 from app.extensions import db
 from app.models.log import PredictionLog
 from app.middlewares.auth_guard import token_required
+from app.middlewares.rate_limit import rate_limit
 from app.services.ml_service import MLService
 from app.services.notification_service import NotificationService
 
@@ -26,6 +27,7 @@ def _is_valid_area(value) -> bool:
 
 @predict_bp.route("", methods=["POST"], strict_slashes=False)
 @predict_bp.route("/", methods=["POST"], strict_slashes=False)
+@rate_limit(limit=60, window_seconds=60, key_prefix="predict", methods=("POST",))
 @token_required
 def predict_price(current_user):
     """
@@ -157,13 +159,14 @@ def predict_price(current_user):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal mengeksekusi inferensi harga properti")
         return jsonify({
             "status": "error",
             "error_code": "INTERNAL_SERVER_ERROR",
             "message": "Terjadi kesalahan internal komputasi saat mengeksekusi inferensi",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada layanan prediksi"]
         }), 500
 
 
@@ -222,10 +225,11 @@ def get_prediction_history(current_user):
             "data": history_items
         }), 200
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Gagal mengambil riwayat prediksi pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal mengambil data riwayat prediksi dari basis data",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500

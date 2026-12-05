@@ -37,6 +37,7 @@ from app.services.ml_service import MLService
 from app.services.dataset_service import DatasetService
 from app.services.training_service import TrainingService
 from app.services.notification_service import NotificationService
+from app.middlewares.rate_limit import rate_limit
 import logging
 
 logger = logging.getLogger(__name__)
@@ -83,17 +84,37 @@ def _sync_locations_for_model(model_obj):
         DatasetService.sync_locations_and_stats_from_csv(ds_path)
 
 
+def _get_active_session_admin():
+    """Mengambil objek Admin aktif dari basis data berdasarkan ID sesi saat ini."""
+    admin_id = session.get("admin_id")
+    if not admin_id:
+        return None
+    try:
+        admin_uuid = uuid.UUID(str(admin_id))
+    except (ValueError, TypeError):
+        return None
+    return Admin.query.filter_by(id=admin_uuid, is_active=True).first()
+
+
 def admin_login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if "admin_id" not in session:
-            flash("Silakan login terlebih dahulu.", "warning")
+        if not _get_active_session_admin():
+            session.clear()
+            flash("Sesi administrator tidak valid atau akun non-aktif. Silakan login kembali.", "warning")
             return redirect(url_for("admin.login"))
         return f(*args, **kwargs)
     return decorated_function
 
 
 @admin_bp.route("/login", methods=["GET", "POST"])
+@rate_limit(
+    limit=10,
+    window_seconds=60,
+    key_prefix="admin_login",
+    methods=("POST",),
+    html_template="admin/login.html",
+)
 def login():
     # Jika sudah login, langsung alihkan ke dashboard
     if "admin_id" in session:
@@ -120,7 +141,10 @@ def login():
             flash("Akun administrator non-aktif.", "danger")
             return render_template("admin/login.html")
 
-        # Buat sesi aman
+        # Rotasi sesi & CSRF token setelah autentikasi berhasil
+        session.clear()
+        session.permanent = True
+        session["_csrf_token"] = secrets.token_urlsafe(32)
         session["admin_id"] = str(admin.id)
         session["admin_name"] = admin.full_name
         session["admin_email"] = admin.email
@@ -508,9 +532,10 @@ def upload_dataset():
     except ValueError as e:
         db.session.rollback()
         flash(str(e), "danger")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Gagal mengunggah dataset: {str(e)}", "danger")
+        logger.exception("Gagal mengunggah atau memproses dataset")
+        flash("Terjadi kesalahan internal saat mengunggah dataset. Silakan periksa log server.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -588,9 +613,10 @@ def quick_predict():
             f"Estimasi {district}, {city}: Rp {calculated_price:,.0f} ({elapsed_ms} ms, {model_ver}).",
             "success",
         )
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Gagal mencatat log: {str(e)}", "danger")
+        logger.exception("Gagal mencatat log quick predict")
+        flash("Terjadi kesalahan internal saat mencatat log prediksi.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -641,14 +667,14 @@ def retrain():
             }), 201
 
         flash(msg, "success")
-    except Exception as e:
-        logger.error(f"Gagal mengeksekusi retraining model: {e}")
+    except Exception:
+        logger.exception("Gagal mengeksekusi retraining model")
         if request.is_json:
             return jsonify({
                 "status": "error",
-                "message": f"Gagal melatih model: {str(e)}"
+                "message": "Gagal melatih model karena kesalahan internal server."
             }), 500
-        flash(f"Gagal melatih model: {str(e)}", "danger")
+        flash("Gagal melatih model karena kesalahan internal server. Silakan periksa log server.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -695,9 +721,10 @@ def switch_model(model_id):
         )
 
         flash(f"Model aktif berhasil dialihkan ke {target_model.version}.", "success")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Gagal mengalihkan model: {str(e)}", "danger")
+        logger.exception("Gagal mengalihkan model aktif")
+        flash("Terjadi kesalahan internal saat mengalihkan model aktif.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -809,10 +836,10 @@ def delete_model(model_id):
         MLService.reset_cache()
 
         flash(f"Model {model_version} berhasil dihapus.", "success")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        logger.error(f"Gagal menghapus model {model_version}: {e}")
-        flash(f"Gagal menghapus model: {str(e)}", "danger")
+        logger.exception(f"Gagal menghapus model {model_version}")
+        flash("Terjadi kesalahan internal saat menghapus model.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -899,15 +926,15 @@ def broadcast_notification():
             }), 201
 
         flash(success_msg, "success")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        logger.error(f"Gagal mengirim broadcast notifikasi: {e}")
+        logger.exception("Gagal mengirim broadcast notifikasi")
         if request.is_json:
             return jsonify({
                 "status": "error",
                 "error_code": "DATABASE_ERROR",
-                "message": f"Gagal mengirim broadcast notifikasi: {str(e)}",
+                "message": "Terjadi kesalahan internal saat mengirim broadcast notifikasi.",
             }), 500
-        flash(f"Gagal mengirim broadcast notifikasi: {str(e)}", "danger")
+        flash("Terjadi kesalahan internal saat mengirim broadcast notifikasi.", "danger")
 
     return redirect(url_for("admin.dashboard"))
