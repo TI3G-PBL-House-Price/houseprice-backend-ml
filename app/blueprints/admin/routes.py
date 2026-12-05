@@ -37,6 +37,7 @@ from app.services.ml_service import MLService
 from app.services.dataset_service import DatasetService
 from app.services.training_service import TrainingService
 from app.services.notification_service import NotificationService
+from app.middlewares.rate_limit import rate_limit
 import logging
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,13 @@ def admin_login_required(f):
 
 
 @admin_bp.route("/login", methods=["GET", "POST"])
+@rate_limit(
+    limit=10,
+    window_seconds=60,
+    key_prefix="admin_login",
+    methods=("POST",),
+    html_template="admin/login.html",
+)
 def login():
     # Jika sudah login, langsung alihkan ke dashboard
     if "admin_id" in session:

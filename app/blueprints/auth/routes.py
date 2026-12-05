@@ -4,6 +4,7 @@ from app.extensions import db, bcrypt
 from app.models.user import User
 from app.utils.jwt_helper import generate_access_token
 from app.middlewares.auth_guard import token_required
+from app.middlewares.rate_limit import rate_limit
 from app.services.notification_service import NotificationService
 
 auth_bp = Blueprint("auth", __name__)
@@ -25,6 +26,7 @@ def _normalize_phone_number(raw_phone):
 
 
 @auth_bp.route("/register", methods=["POST"])
+@rate_limit(limit=10, window_seconds=3600, key_prefix="auth_register", methods=("POST",))
 def register():
     data = request.get_json() or {}
     
@@ -96,6 +98,7 @@ def register():
 
 
 @auth_bp.route("/login", methods=["POST"])
+@rate_limit(limit=15, window_seconds=60, key_prefix="auth_login", methods=("POST",))
 def login():
     data = request.get_json() or {}
     email = data.get("email", "").strip().lower()
