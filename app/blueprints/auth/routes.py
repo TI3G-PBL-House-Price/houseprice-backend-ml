@@ -1,4 +1,5 @@
 import re
+import logging
 from flask import Blueprint, request, jsonify, current_app
 from app.extensions import db, bcrypt
 from app.models.user import User
@@ -7,6 +8,7 @@ from app.middlewares.auth_guard import token_required
 from app.middlewares.rate_limit import rate_limit
 from app.services.notification_service import NotificationService
 
+logger = logging.getLogger(__name__)
 auth_bp = Blueprint("auth", __name__)
 
 def _normalize_phone_number(raw_phone):
@@ -113,9 +115,10 @@ def register():
             commit=False,
         )
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        return jsonify({"status": "error", "message": f"Gagal mendaftarkan akun: {str(e)}"}), 500
+        logger.exception("Gagal mendaftarkan akun pengguna baru")
+        return jsonify({"status": "error", "message": "Terjadi kesalahan internal saat mendaftarkan akun"}), 500
 
     return jsonify({
         "status": "success",
@@ -280,13 +283,14 @@ def update_profile(current_user):
 
     try:
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal memperbarui profil pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal memperbarui profil pengguna",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
     return jsonify({
@@ -319,13 +323,14 @@ def update_fcm_token(current_user):
     current_user.fcm_token = fcm_token.strip()
     try:
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal menyimpan token FCM pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal menyimpan token FCM",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
     return jsonify({
@@ -342,13 +347,14 @@ def logout(current_user):
     current_user.fcm_token = None
     try:
         db.session.commit()
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal mencabut sesi otentikasi saat logout")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal mencabut sesi otentikasi saat logout",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
     return jsonify({

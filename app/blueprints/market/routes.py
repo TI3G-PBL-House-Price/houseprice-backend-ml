@@ -1,6 +1,8 @@
+import logging
 from flask import Blueprint, request, jsonify
 from app.models.location import MasterLocation, MarketStatistic
 
+logger = logging.getLogger(__name__)
 market_bp = Blueprint("market", __name__)
 
 @market_bp.route("/locations", methods=["GET"])
@@ -50,12 +52,13 @@ def get_locations():
             "data": data_payload
         }), 200
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Gagal memuat data master wilayah")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal memuat data master wilayah",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 
 
@@ -102,11 +105,12 @@ def get_market_statistics():
             "data": data_payload
         }), 200
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Gagal memuat data statistik pasar")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Terjadi kesalahan pembacaan basis data PostgreSQL",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
 

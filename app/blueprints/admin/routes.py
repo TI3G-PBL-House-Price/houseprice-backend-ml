@@ -532,9 +532,10 @@ def upload_dataset():
     except ValueError as e:
         db.session.rollback()
         flash(str(e), "danger")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Gagal mengunggah dataset: {str(e)}", "danger")
+        logger.exception("Gagal mengunggah atau memproses dataset")
+        flash("Terjadi kesalahan internal saat mengunggah dataset. Silakan periksa log server.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -612,9 +613,10 @@ def quick_predict():
             f"Estimasi {district}, {city}: Rp {calculated_price:,.0f} ({elapsed_ms} ms, {model_ver}).",
             "success",
         )
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Gagal mencatat log: {str(e)}", "danger")
+        logger.exception("Gagal mencatat log quick predict")
+        flash("Terjadi kesalahan internal saat mencatat log prediksi.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -665,14 +667,14 @@ def retrain():
             }), 201
 
         flash(msg, "success")
-    except Exception as e:
-        logger.error(f"Gagal mengeksekusi retraining model: {e}")
+    except Exception:
+        logger.exception("Gagal mengeksekusi retraining model")
         if request.is_json:
             return jsonify({
                 "status": "error",
-                "message": f"Gagal melatih model: {str(e)}"
+                "message": "Gagal melatih model karena kesalahan internal server."
             }), 500
-        flash(f"Gagal melatih model: {str(e)}", "danger")
+        flash("Gagal melatih model karena kesalahan internal server. Silakan periksa log server.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -719,9 +721,10 @@ def switch_model(model_id):
         )
 
         flash(f"Model aktif berhasil dialihkan ke {target_model.version}.", "success")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Gagal mengalihkan model: {str(e)}", "danger")
+        logger.exception("Gagal mengalihkan model aktif")
+        flash("Terjadi kesalahan internal saat mengalihkan model aktif.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -833,10 +836,10 @@ def delete_model(model_id):
         MLService.reset_cache()
 
         flash(f"Model {model_version} berhasil dihapus.", "success")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        logger.error(f"Gagal menghapus model {model_version}: {e}")
-        flash(f"Gagal menghapus model: {str(e)}", "danger")
+        logger.exception(f"Gagal menghapus model {model_version}")
+        flash("Terjadi kesalahan internal saat menghapus model.", "danger")
 
     return redirect(url_for("admin.dashboard"))
 
@@ -923,15 +926,15 @@ def broadcast_notification():
             }), 201
 
         flash(success_msg, "success")
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        logger.error(f"Gagal mengirim broadcast notifikasi: {e}")
+        logger.exception("Gagal mengirim broadcast notifikasi")
         if request.is_json:
             return jsonify({
                 "status": "error",
                 "error_code": "DATABASE_ERROR",
-                "message": f"Gagal mengirim broadcast notifikasi: {str(e)}",
+                "message": "Terjadi kesalahan internal saat mengirim broadcast notifikasi.",
             }), 500
-        flash(f"Gagal mengirim broadcast notifikasi: {str(e)}", "danger")
+        flash("Terjadi kesalahan internal saat mengirim broadcast notifikasi.", "danger")
 
     return redirect(url_for("admin.dashboard"))

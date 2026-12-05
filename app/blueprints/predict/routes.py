@@ -159,13 +159,14 @@ def predict_price(current_user):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal mengeksekusi inferensi harga properti")
         return jsonify({
             "status": "error",
             "error_code": "INTERNAL_SERVER_ERROR",
             "message": "Terjadi kesalahan internal komputasi saat mengeksekusi inferensi",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada layanan prediksi"]
         }), 500
 
 
@@ -224,10 +225,11 @@ def get_prediction_history(current_user):
             "data": history_items
         }), 200
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Gagal mengambil riwayat prediksi pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal mengambil data riwayat prediksi dari basis data",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
