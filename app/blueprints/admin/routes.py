@@ -84,11 +84,24 @@ def _sync_locations_for_model(model_obj):
         DatasetService.sync_locations_and_stats_from_csv(ds_path)
 
 
+def _get_active_session_admin():
+    """Mengambil objek Admin aktif dari basis data berdasarkan ID sesi saat ini."""
+    admin_id = session.get("admin_id")
+    if not admin_id:
+        return None
+    try:
+        admin_uuid = uuid.UUID(str(admin_id))
+    except (ValueError, TypeError):
+        return None
+    return Admin.query.filter_by(id=admin_uuid, is_active=True).first()
+
+
 def admin_login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if "admin_id" not in session:
-            flash("Silakan login terlebih dahulu.", "warning")
+        if not _get_active_session_admin():
+            session.clear()
+            flash("Sesi administrator tidak valid atau akun non-aktif. Silakan login kembali.", "warning")
             return redirect(url_for("admin.login"))
         return f(*args, **kwargs)
     return decorated_function
@@ -128,7 +141,10 @@ def login():
             flash("Akun administrator non-aktif.", "danger")
             return render_template("admin/login.html")
 
-        # Buat sesi aman
+        # Rotasi sesi & CSRF token setelah autentikasi berhasil
+        session.clear()
+        session.permanent = True
+        session["_csrf_token"] = secrets.token_urlsafe(32)
         session["admin_id"] = str(admin.id)
         session["admin_name"] = admin.full_name
         session["admin_email"] = admin.email
