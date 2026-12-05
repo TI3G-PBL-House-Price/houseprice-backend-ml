@@ -815,3 +815,99 @@ def delete_model(model_id):
         flash(f"Gagal menghapus model: {str(e)}", "danger")
 
     return redirect(url_for("admin.dashboard"))
+
+
+@admin_bp.route("/notifications/broadcast", methods=["POST"])
+@admin_login_required
+def broadcast_notification():
+    """Mengirim notifikasi in-app broadcast ke seluruh pengguna mobile yang aktif."""
+    payload = request.get_json(silent=True) if request.is_json else None
+    if isinstance(payload, dict):
+        title = (payload.get("title") or "").strip() if isinstance(payload.get("title"), str) else ""
+        message = (payload.get("message") or "").strip() if isinstance(payload.get("message"), str) else ""
+        raw_type = payload.get("notif_type") or payload.get("type") or "MARKET_UPDATE"
+    else:
+        title = (request.form.get("title") or "").strip()
+        message = (request.form.get("message") or "").strip()
+        raw_type = request.form.get("notif_type") or "MARKET_UPDATE"
+
+    notif_type = raw_type.strip().upper() if isinstance(raw_type, str) else ""
+
+    errors = []
+    if len(title) < 3 or len(title) > 150:
+        errors.append("Judul notifikasi harus antara 3 hingga 150 karakter")
+    if len(message) < 5 or len(message) > 1000:
+        errors.append("Isi pesan notifikasi harus antara 5 hingga 1000 karakter")
+    if notif_type not in NotificationService.ALLOWED_TYPES:
+        errors.append(f"Tipe notifikasi harus salah satu dari: {', '.join(sorted(NotificationService.ALLOWED_TYPES))}")
+
+    if errors:
+        error_msg = "; ".join(errors)
+        if request.is_json:
+            return jsonify({
+                "status": "error",
+                "error_code": "INVALID_INPUT_SCHEMA",
+                "message": error_msg,
+                "details": errors,
+            }), 400
+        flash(error_msg, "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    try:
+        recipients_count = NotificationService.broadcast_notification(
+            title=title,
+            message=message,
+            notif_type=notif_type,
+            commit=False,
+        )
+
+        admin_id = session.get("admin_id")
+        admin_uuid = uuid.UUID(admin_id) if admin_id else None
+        if not admin_uuid:
+            fallback_admin = Admin.query.first()
+            admin_uuid = fallback_admin.id if fallback_admin else None
+
+        if admin_uuid:
+            audit = SystemAuditLog(
+                id=uuid.uuid4(),
+                admin_id=admin_uuid,
+                action_type="NOTIFICATION_BROADCAST",
+                module_name="NOTIFICATIONS",
+                description=(
+                    f"Mengirim broadcast notifikasi [{notif_type}] "
+                    f"'{title}' ke {recipients_count} pengguna aktif"
+                ),
+                ip_address=request.remote_addr or "127.0.0.1",
+                user_agent=request.user_agent.string if request.user_agent else "Browser",
+                created_at=datetime.now(timezone.utc),
+            )
+            db.session.add(audit)
+
+        db.session.commit()
+        success_msg = (
+            f"Notifikasi '{title}' berhasil dikirim ke {recipients_count} pengguna aktif."
+        )
+
+        if request.is_json:
+            return jsonify({
+                "status": "success",
+                "message": success_msg,
+                "data": {
+                    "recipients_count": recipients_count,
+                    "type": notif_type,
+                },
+            }), 201
+
+        flash(success_msg, "success")
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Gagal mengirim broadcast notifikasi: {e}")
+        if request.is_json:
+            return jsonify({
+                "status": "error",
+                "error_code": "DATABASE_ERROR",
+                "message": f"Gagal mengirim broadcast notifikasi: {str(e)}",
+            }), 500
+        flash(f"Gagal mengirim broadcast notifikasi: {str(e)}", "danger")
+
+    return redirect(url_for("admin.dashboard"))
