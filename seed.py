@@ -31,6 +31,24 @@ def seed_database():
     with app.app_context():
         print("[SEED] Memulai inisialisasi sektor inti basis data HousePrice...")
 
+        admin_password = os.getenv("SEED_ADMIN_PASSWORD", "").strip()
+        if len(admin_password) < 8:
+            raise RuntimeError(
+                "SEED_ADMIN_PASSWORD (minimal 8 karakter) wajib diset di environment variable "
+                "sebelum menjalankan seed.py."
+            )
+
+        seed_demo_users = os.getenv("SEED_DEMO_USERS", "false").strip().lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        user_password = os.getenv("SEED_USER_PASSWORD", "").strip()
+        if seed_demo_users and len(user_password) < 8:
+            raise RuntimeError(
+                "SEED_USER_PASSWORD (minimal 8 karakter) wajib diset saat SEED_DEMO_USERS=true."
+            )
+
         # 1. SEED ADMINS (Login Resmi Tim)
         official_admins = [
             ("admin_hanif", "hanif@houseprice.id", "Abdul Rahman Hanif Darmawan"),
@@ -49,7 +67,7 @@ def seed_database():
                     id=uuid.uuid4(),
                     username=username,
                     email=email,
-                    password_hash=bcrypt.generate_password_hash("Admin123!", rounds=12).decode("utf-8"),
+                    password_hash=bcrypt.generate_password_hash(admin_password, rounds=12).decode("utf-8"),
                     full_name=full_name,
                     is_active=True,
                 )
@@ -59,26 +77,29 @@ def seed_database():
         db.session.commit()
         print(f"  [OK] {len(official_admins)} akun admin resmi berhasil diverifikasi.")
 
-        # 2. SEED USERS (Mobile Users Resmi)
+        # 2. SEED USERS (Opsional - hanya diaktifkan jika SEED_DEMO_USERS=true)
         official_users = [
             ("budi.santoso@gmail.com", "Budi Santoso", "081234567890"),
             ("siti.rahma@gmail.com", "Siti Rahma", "081987654321"),
             ("kevin.wijaya@gmail.com", "Kevin Wijaya", "085712345678"),
         ]
-        for email, name, phone in official_users:
-            u = User.query.filter_by(email=email).first()
-            if not u:
-                u = User(
-                    id=uuid.uuid4(),
-                    full_name=name,
-                    email=email,
-                    password_hash=bcrypt.generate_password_hash("Password123!", rounds=12).decode("utf-8"),
-                    phone_number=phone,
-                    is_active=True,
-                )
-                db.session.add(u)
-        db.session.commit()
-        print("  [OK] Akun user mobile resmi berhasil diverifikasi.")
+        if seed_demo_users:
+            for email, name, phone in official_users:
+                u = User.query.filter_by(email=email).first()
+                if not u:
+                    u = User(
+                        id=uuid.uuid4(),
+                        full_name=name,
+                        email=email,
+                        password_hash=bcrypt.generate_password_hash(user_password, rounds=12).decode("utf-8"),
+                        phone_number=phone,
+                        is_active=True,
+                    )
+                    db.session.add(u)
+            db.session.commit()
+            print("  [OK] Akun user demo berhasil diverifikasi (SEED_DEMO_USERS=true).")
+        else:
+            print("  [INFO] Seeding akun user demo dilewati (set SEED_DEMO_USERS=true untuk mengaktifkan).")
 
         # 3. SEED DATASET, LOKASI & STATISTIK PASAR dari jakarta_house_v3
         # Dataset v3 sudah mengandung kolom njop/m2 yang akan disimpan ke master_locations
@@ -188,7 +209,8 @@ def seed_database():
         PredictionLog.query.delete()
         Notification.query.delete()
         SystemAuditLog.query.delete()
-        User.query.filter(User.email.notin_([u[0] for u in official_users])).delete()
+        if seed_demo_users:
+            User.query.filter(User.email.notin_([u[0] for u in official_users])).delete()
         db.session.commit()
         print("  [OK] Log prediksi, notifikasi, audit & akun sementara dibersihkan.")
 

@@ -6,7 +6,7 @@
 [![Scikit-Learn](https://img.shields.io/badge/scikit--learn-1.5.2-F7931E?style=flat&logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
 [![XGBoost](https://img.shields.io/badge/XGBoost-2.0+-2072AF?style=flat&logo=xgboost&logoColor=white)](https://xgboost.readthedocs.io/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Pytest-23_Passed-success?style=flat&logo=pytest&logoColor=white)](https://docs.pytest.org/)
+[![Tests](https://img.shields.io/badge/Pytest-36_Passed-success?style=flat&logo=pytest&logoColor=white)](https://docs.pytest.org/)
 
 Repositori ini memuat implementasi backend RESTful API, orkestrasi basis data PostgreSQL relasional (9 tabel), runtime inferensi *Machine Learning* regresi harga properti DKI Jakarta, dan antarmuka **Web Admin Engineering Console** untuk ekosistem aplikasi **HousePrice** (Proyek *Product-Based Learning* Semester 5 Kelas TI-3G, Politeknik Negeri Malang).
 
@@ -45,12 +45,12 @@ Repositori ini memuat implementasi backend RESTful API, orkestrasi basis data Po
   - Antarmuka modern bertema *Dark Zinc Engineering Console* dengan font *JetBrains Mono* + *Plus Jakarta Sans*.
   - Pemantauan 4 metrik KPI ($R^2$, MAE, Latensi server, Volume Dataset).
   - 2 grafik interaktif Chart.js dinamis (akurasi model aktif terlatih & sebaran harga pasar per $m^2$ berbasis `MarketStatistic`).
-  - *Live Inference Workbench* dengan **Searchable Dropdown Kecamatan** (254 wilayah terfilter dinamis per kota) yang mencatat telemetri ke `prediction_logs`.
+  - *Live Inference Workbench* dengan **Searchable Dropdown Kecamatan** (terfilter dinamis per kota dari `master_locations`) tanpa nilai default terisi otomatis sehingga admin dapat langsung memilih parameter pengujian dan merekam telemetri ke `prediction_logs`.
   - Format waktu seluruh log telemetri dan audit tersinkronisasi otomatis ke **Waktu Indonesia Barat (WIB / UTC+7)**.
-  - Manajemen Unggah Dataset CSV (FR-WEB-03) dengan penentuan rasio *train-test split* dan pratinjau data tabular 10 baris pertama riil dari CSV.
-  - Pengalihan model aktif produksi (*switch active model*) dan pencatatan jejak audit aktivitas ke `system_audit_logs`.
-* **Arsitektur 100% Bebas Data Dummy:**
-  - Seluruh data master wilayah (254 kecamatan), ringkasan statistik pasar (259 entitas), metadata dataset, dan model ML diambil secara murni dan dinamis dari berkas dataset asli (`jakarta_house.csv`) dan berkas model riil (`house_price_xgb_model.pkl` & `hasil_xgb.pkl`).
+  - Manajemen Unggah Dataset CSV (FR-WEB-03) dengan opsi **Gabungkan dengan data lama** (tercentang = gabung dengan dataset model aktif berpola `<awal>+<baru>.csv` dan hapus berkas pecahan sementara; tidak tercentang = latih hanya dari dataset baru), staging validasi minimal 20 baris sebelum masuk `uploads/datasets/`, dan pratinjau data tabular 10 baris pertama riil dari CSV.
+  - Pengurutan model berdasarkan versi numerik semantik (`v1.0.0`, `v1.1.0`, ..., `v1.10.0`), pengalihan model aktif produksi (*switch active model*) yang otomatis menyinkronkan `master_locations` & `market_statistics`, penghapusan model non-utama beserta artefak & metadata yatim, proteksi **CSRF sesi** + logout khusus `POST`, serta pencatatan jejak audit ke `system_audit_logs`.
+* **Arsitektur Bebas Data Dummy:**
+  - Seluruh data master wilayah (42 kecamatan di 5 kota administrasi DKI Jakarta), ringkasan statistik pasar (47 entitas agregat kota & kecamatan), metadata dataset, dan model ML diambil secara dinamis dari dataset aktif (`jakarta_house_v3.csv`) dan berkas model riil (`house_price_xgb_model.pkl` & `hasil_xgb.pkl`), tanpa data statis kecuali akun login hasil seeder.
 * **Observabilitas & Pemantauan:**
   - Rute `/health` aktif memverifikasi *heartbeat* koneksi PostgreSQL secara riil.
 
@@ -84,7 +84,7 @@ python run.py
 ```
 
 Setelah server aktif di `http://127.0.0.1:5000`:
-* 🌐 **Web Admin Console:** Akses [http://localhost:5000/admin/login](http://localhost:5000/admin/login) (Kredensial: `admin_hanif` / `Admin@12345`).
+* 🌐 **Web Admin Console:** Akses [http://localhost:5000/admin/login](http://localhost:5000/admin/login) (gunakan akun admin dan `SEED_ADMIN_PASSWORD` dari `.env`).
 * 🩺 **Health Check API:** Akses [http://localhost:5000/health](http://localhost:5000/health) untuk memverifikasi kesiapan server dan database.
 
 > [!NOTE]
@@ -143,8 +143,12 @@ DB_NAME=houseprice_db
 DB_USER=houseprice_admin
 DB_PASSWORD=houseprice_secret_pass
 
+SEED_ADMIN_PASSWORD=ganti-password-admin-kuat-minimal-12-karakter
+SEED_DEMO_USERS=true
+SEED_USER_PASSWORD=ganti-password-user-demo-lokal
+
 MODEL_PATH=models_artefacts/house_price_xgb_model.pkl
-ALLOWED_ORIGINS=*
+ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ```
 
 ### Langkah 5: Jalankan Basis Data PostgreSQL
@@ -173,7 +177,7 @@ Inisialisasi basis data secara dinamis dari dataset asli dan model terlatih:
 ```powershell
 python seed.py
 ```
-*(Perintah ini mengekstrak 254 Master Wilayah riil, mengkalkulasi 259 ringkasan statistik pasar langsung dari `jakarta_house.csv`, membaca evaluasi model ML dari `hasil_xgb.pkl`, serta menginisialisasi akun resmi tanpa menyisakan data dummy).*
+*(Perintah ini mengekstrak 42 kecamatan di 5 kota administrasi, mengkalkulasi 47 entitas statistik pasar langsung dari `jakarta_house_v3.csv`, melatih & mengevaluasi model utama `v1.0.0`, serta menginisialisasi akun resmi).*
 
 ### Langkah 8: Jalankan Server Pengembangan Flask
 Mulai aplikasi backend:
@@ -205,19 +209,23 @@ docker-compose down
 
 ---
 
-## 🔑 Kredensial Default Seeder
+## 🔑 Konfigurasi Kredensial Seeder & Rotasi Password
 
-Setelah menjalankan `python seed.py`, Anda dapat menggunakan akun bawaan berikut untuk pengujian:
+Demi keamanan repositori publik, **tidak ada kata sandi bawaan yang di-hardcode** pada `seed.py`. Pastikan variabel berikut tersedia di `.env` (atau Environment Variables produksi) sebelum menjalankan `python seed.py`:
 
 ### 1. Akun Web Admin Console (`http://localhost:5000/admin/login`)
-* **Username / Email:** `admin_hanif` atau `hanif@houseprice.id`
-* **Kata Sandi:** `Admin@12345`
-* *Tips:* Tersedia tombol cepat **"Isi Otomatis Kredensial Demo"** di halaman login admin untuk kemudahan demonstrasi.
+* **Daftar Username Resmi:** `admin_hanif` (`hanif@houseprice.id`), `admin_nuril`, `admin_abidau`, `admin_pingka`, `admin_jasmine`
+* **Kata Sandi:** Dibaca dari variabel environment `SEED_ADMIN_PASSWORD` (minimal 8 karakter).
+* **Rotasi Password di Produksi / Lokal:** Gunakan perintah Flask CLI tanpa perlu menyentuh SQL manual:
+  ```bash
+  flask reset-admin-password --identity admin_hanif
+  # Atau untuk memperbarui seluruh admin aktif sekaligus:
+  flask reset-admin-password --all
+  ```
 
-### 2. Akun Pengguna Mobile (Untuk Testing Endpoint API)
-* **Akun 1:** `budi.santoso@gmail.com` / `Password123!`
-* **Akun 2:** `siti.rahma@gmail.com` / `Password123!`
-* **Akun 3:** `kevin.wijaya@gmail.com` / `Password123!`
+### 2. Akun Pengguna Mobile Demo (Opsional untuk Lokal / CI)
+* Aktif hanya jika `SEED_DEMO_USERS=true` pada `.env`, dengan kata sandi dari `SEED_USER_PASSWORD` (biarkan `false` di lingkungan produksi).
+* **Email Demo:** `budi.santoso@gmail.com`, `siti.rahma@gmail.com`, `kevin.wijaya@gmail.com`
 
 ---
 
@@ -244,7 +252,7 @@ Seluruh endpoint di bawah ini mengacu secara ketat pada kontrak spesifikasi Open
 ### 📍 3. Master Data & Market Statistics (`/api/v1`)
 | Method | Endpoint | Proteksi | Deskripsi |
 | :---: | :--- | :---: | :--- |
-| `GET` | `/api/v1/locations` | Publik | Data 254 kecamatan riil dikelompokkan ke dalam 5 kota administratif DKI Jakarta. |
+| `GET` | `/api/v1/locations` | Publik | Data wilayah (kota, kecamatan, serta `njop_per_m2` per kecamatan) hasil sinkronisasi model aktif. |
 | `GET` | `/api/v1/market-statistics` | Publik | Rata-rata harga pasar properti per $m^2$ dengan filter query parameter `?city=` dan `?district=`. |
 
 ### 🔔 4. In-App Notifications (`/api/v1/notifications`)
@@ -257,11 +265,14 @@ Seluruh endpoint di bawah ini mengacu secara ketat pada kontrak spesifikasi Open
 | Method | Endpoint | Proteksi | Deskripsi |
 | :---: | :--- | :---: | :--- |
 | `GET` | `/health` | Publik | Healthcheck backend & validasi *heartbeat query* koneksi PostgreSQL (`SELECT 1`). |
-| `GET` | `/admin/login` | Publik | Halaman login sesi administrator. |
-| `GET` | `/admin/dashboard` | Admin Session | Dashboard pemantauan metrik model ML, visualisasi grafik, workbench, dan penjelajah data. |
-| `POST` | `/admin/dataset/upload` | Admin Session | Unggah dataset CSV, penentuan rasio split (80:20, dll), dan pratinjau tabel tabular. |
-| `POST` | `/admin/switch-model/<uuid:id>` | Admin Session | Mengalihkan model inferensi aktif produksi. |
-| `POST` | `/admin/retrain` | Admin / API | Memicu retraining model (mendukung respon UI Flash & JSON `202 Accepted`). |
+| `GET` | `/admin/login` | Publik | Halaman login sesi administrator (dilindungi CSRF token sesi). |
+| `POST` | `/admin/logout` | Admin Session | Keluar dari sesi administrator (khusus metode `POST` + CSRF) & catat audit log. |
+| `GET` | `/admin/dashboard` | Admin Session | Dashboard pemantauan metrik model ML, grafik dinamis, Live Workbench, dan Dataset Manager. |
+| `POST` | `/admin/quick-predict` | Admin Session | Simulasi inferensi dari Live Workbench & pencatatan ke `prediction_logs`. |
+| `POST` | `/admin/dataset/upload` | Admin Session | Unggah CSV (staging minimal 20 baris), opsi gabung/pisah data lama, & auto-retrain model baru. |
+| `POST` | `/admin/switch-model/<uuid:id>` | Admin Session | Mengalihkan model inferensi aktif produksi & menyinkronkan ulang lokasi/statistik pasar. |
+| `POST` | `/admin/delete-model/<uuid:id>` | Admin Session | Menghapus model non-utama beserta artefak `.pkl` dan dataset yang sudah tidak terpakai. |
+| `POST` | `/admin/retrain` | Admin Session / API | Memicu retraining model (mendukung form dashboard & respon JSON `201 Created`). |
 
 ---
 
@@ -276,13 +287,13 @@ pytest -v tests/
 
 ### Hasil Ringkasan Pengujian:
 ```text
-====================== 23 passed, 33 warnings in 19.21s =======================
-- tests/test_admin_dataset.py: 4 passed
+====================== 36 passed in 39.04s =======================
+- tests/test_admin_dataset.py: 16 passed (dashboard, upload CSV/biner, gabung/pisah data, sinkronisasi lokasi & metadata yatim, urutan versi semantik, staging < 20 baris, CSRF & logout POST, guard split/Adj-R2)
 - tests/test_auth_api.py: 4 passed (termasuk verifikasi healthcheck DB)
 - tests/test_market_api.py: 4 passed
 - tests/test_notifications_and_profile_api.py: 6 passed
-- tests/test_predict_api.py: 5 passed
-Tingkat Kelulusan: 100% LULUS (23 dari 23 skenario uji)
+- tests/test_predict_api.py: 6 passed (termasuk penolakan boolean, NaN/Inf, & panjang lokasi > 50 karakter)
+Tingkat Kelulusan: 100% LULUS (36 dari 36 skenario uji)
 ```
 
 ---
@@ -291,14 +302,15 @@ Tingkat Kelulusan: 100% LULUS (23 dari 23 skenario uji)
 
 Layer `MLService` pada `app/services/ml_service.py` telah dirancang bersifat modular dan *plug-and-play*:
 
-1. Model terbaik hasil eksperimen repositori `ml-model-testing` menggunakan algoritma **XGBoost Regressor (Tuned dengan GridSearchCV)** dengan performa testing $R^2 = 83{,}08\%$, MAE = $0{,}2230$, dan RMSE = $0{,}3350$.
+1. Model utama hasil eksperimen repositori `ml-model-testing` (branch `xgboost_pbl`) menggunakan algoritma **XGBoost Regressor (Tuned dengan GridSearchCV)** pada dataset `jakarta_house_v3.csv` (9.533 baris mentah → 8.887 baris bersih dengan fitur `njop/m2` & `total_njop_land`) menghasilkan performa testing $R^2 = 88{,}74\%$ (`Adjusted R2 = 0,8839`), MAE = Rp 3,23 Miliar (`MAE_log = 0,2485`), dan RMSE = Rp 16,92 Miliar (`RMSE_log = 0,3669`).
 2. Pipeline biner model lengkap (termasuk *ColumnTransformer* One-Hot Encoding dan regressor XGBoost) tersimpan pada direktori:
    ```text
    models_artefacts/house_price_xgb_model.pkl
    models_artefacts/hasil_xgb.pkl
    ```
-3. Saat aplikasi Flask dijalankan, `MLService` otomatis mendeteksi dan memuat berkas biner tersebut. `MLService` juga secara cerdas mendeteksi skala logaritmik $\log(1 + \text{harga})$ dan melakukan konversi kembali ke nominal Rupiah asli menggunakan $\exp(y) - 1$ (`np.expm1`).
-4. Jika berkas model tidak ditemukan atau mengalami kendala masukan tak lazim, `MLService` secara otomatis beralih (*graceful fallback*) ke kalkulasi estimasi harga berbasis agregasi statistik pasar per meter persegi DKI Jakarta.
+   *(Model hasil retrain/upload versi baru disimpan terpisah sebagai `house_price_xgb_v1_X_0.pkl` & `hasil_xgb_v1_X_0.pkl` agar artefak utama `v1.0.0` tidak pernah tertimpa).*
+3. Saat aplikasi Flask dijalankan atau model dialihkan, `MLService` otomatis memuat berkas model aktif. `MLService` juga menyamakan normalisasi nama wilayah (`strip()` dan `'Setiabudi'` → `'Setia Budi'`), menghitung `total_njop_land`, mendeteksi skala logaritmik $\log(1 + \text{harga})$, dan mengonversi kembali ke nominal Rupiah asli menggunakan `np.expm1`.
+4. Jika berkas model tidak ditemukan atau mengalami kendala inferensi, `MLService` secara otomatis beralih (*graceful fallback*) ke kalkulasi estimasi berbasis statistik rata-rata harga pasar per $m^2$.
 
 ---
 
@@ -326,7 +338,7 @@ houseprice-backend-ml/
 ├── docs/                     # Submodule Git dokumentasi PBL (PRD, OpenAPI, dll)
 ├── migrations/               # Berkas migrasi DDL Alembic
 ├── models_artefacts/         # Direktori penyimpanan biner model & evaluasi ML
-├── tests/                    # Pytest automated test suites (23 test cases)
+├── tests/                    # Pytest automated test suites (36 test cases)
 ├── uploads/datasets/         # Direktori penyimpanan unggahan dataset CSV
 ├── .env.example              # Template variabel lingkungan publik
 ├── .gitignore                # Aturan penyaringan file sensitif Git

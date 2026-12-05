@@ -42,19 +42,25 @@
     <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
         <div class="bg-zinc-900/90 py-8 px-6 shadow-2xl rounded-2xl border border-zinc-800 sm:px-10">
 
-            <!-- Flash Alerts -->
+            <!-- Flash Alerts (Auto-Dismiss) -->
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% if messages %}
                     {% for category, message in messages %}
-                        <div class="mb-5 rounded-lg p-3.5 text-xs flex items-center space-x-2.5 border {% if category == 'success' %}bg-emerald-950/60 border-emerald-800 text-emerald-300{% elif category == 'info' %}bg-blue-950/60 border-blue-800 text-blue-300{% else %}bg-rose-950/60 border-rose-800 text-rose-300{% endif %}">
-                            <i class="fa-solid {% if category == 'success' %}fa-circle-check{% elif category == 'info' %}fa-circle-info{% else %}fa-circle-exclamation{% endif %} text-sm"></i>
-                            <span>{{ message }}</span>
+                        <div class="login-toast mb-5 rounded-lg p-3.5 text-xs flex items-center justify-between space-x-2.5 border transition-all duration-300 {% if category == 'success' %}bg-emerald-950/60 border-emerald-800 text-emerald-300{% elif category == 'info' %}bg-blue-950/60 border-blue-800 text-blue-300{% elif category == 'warning' %}bg-amber-950/60 border-amber-800 text-amber-300{% else %}bg-rose-950/60 border-rose-800 text-rose-300{% endif %}">
+                            <div class="flex items-center space-x-2.5">
+                                <i class="fa-solid {% if category == 'success' %}fa-circle-check{% elif category == 'info' %}fa-circle-info{% elif category == 'warning' %}fa-triangle-exclamation{% else %}fa-circle-exclamation{% endif %} text-sm"></i>
+                                <span>{{ message }}</span>
+                            </div>
+                            <button type="button" onclick="this.closest('.login-toast').remove()" class="text-zinc-400 hover:text-white transition" title="Tutup">
+                                <i class="fa-solid fa-xmark text-xs"></i>
+                            </button>
                         </div>
                     {% endfor %}
                 {% endif %}
             {% endwith %}
 
             <form class="space-y-5" action="{{ url_for('admin.login') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div>
                     <label for="identity" class="block text-xs font-medium text-zinc-300">
                         Email atau Username
@@ -115,6 +121,13 @@
                 eyeIcon.classList.add('fa-eye');
             }
         }
+
+        document.querySelectorAll('.login-toast').forEach(el => {
+            setTimeout(() => {
+                el.classList.add('opacity-0');
+                setTimeout(() => el.remove(), 300);
+            }, 4500);
+        });
     </script>
 </body>
 </html>

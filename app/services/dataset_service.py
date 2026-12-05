@@ -7,6 +7,65 @@ class DatasetService:
     """Layanan pemrosesan berkas CSV dataset dan sinkronisasi lokasi & statistik pasar."""
 
     REQUIRED_BASE_COLUMNS = ("price", "city", "district")
+    _BINARY_SIGNATURES = (
+        b"PK\x03\x04",      # ZIP / XLSX / DOCX
+        b"\xd0\xcf\x11\xe0",  # Legacy XLS / OLE2
+        b"%PDF",
+        b"\x89PNG",
+        b"\xff\xd8\xff",
+    )
+
+    @classmethod
+    def read_csv_safe(cls, file_path: str) -> pd.DataFrame:
+        """Membaca berkas CSV secara aman dengan deteksi file biner dan fallback encoding."""
+        with open(file_path, "rb") as f:
+            head = f.read(4096)
+
+        if not head.strip():
+            raise ValueError("Berkas CSV kosong.")
+
+        if any(head.startswith(sig) for sig in cls._BINARY_SIGNATURES) or b"\x00" in head:
+            raise ValueError(
+                "Berkas bukan CSV valid (terdeteksi file biner/Excel). Simpan ulang sebagai CSV UTF-8."
+            )
+
+        last_err = None
+        for encoding in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
+            try:
+                return pd.read_csv(file_path, encoding=encoding)
+            except pd.errors.EmptyDataError:
+                raise ValueError("Berkas CSV kosong atau tidak memiliki header.")
+            except (UnicodeDecodeError, pd.errors.ParserError) as err:
+                last_err = err
+                continue
+
+        raise ValueError(
+            f"Berkas CSV rusak atau tidak dapat dibaca ({type(last_err).__name__}). Pastikan formatnya CSV UTF-8."
+        )
+
+    _DISTRICT_ALIASES = {"Setiabudi": "Setia Budi"}
+
+    @classmethod
+    def normalize_location_pair(cls, city: str, district: str) -> tuple[str, str]:
+        """Menghapus spasi berlebih dan menyamakan variasi ejaan nama kecamatan resmi."""
+        c = (city or "").strip()
+        d = (district or "").strip()
+        d = cls._DISTRICT_ALIASES.get(d, d)
+        return c, d
+
+    @classmethod
+    def normalize_location_names(cls, df: pd.DataFrame) -> pd.DataFrame:
+        """Menghapus spasi berlebih pada city/district dan menyamakan variasi nama kecamatan resmi."""
+        cleaned = df.copy()
+        if "city" in cleaned.columns:
+            cleaned["city"] = cleaned["city"].where(cleaned["city"].isna(), cleaned["city"].astype(str).str.strip())
+        if "district" in cleaned.columns:
+            cleaned["district"] = (
+                cleaned["district"]
+                .where(cleaned["district"].isna(), cleaned["district"].astype(str).str.strip())
+                .replace(cls._DISTRICT_ALIASES)
+            )
+        return cleaned
 
     @staticmethod
     def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -27,20 +86,9 @@ class DatasetService:
         return df
 
     @classmethod
-    def sync_locations_and_stats_from_csv(cls, file_path: str) -> tuple[int, int, int]:
-        """
-        Membaca CSV properti (jakarta_house_v3 atau format sebelumnya), memvalidasi
-        kolom wajib, lalu menyinkronkan tabel `master_locations` (termasuk kolom
-        njop_per_m2 jika tersedia) dan `market_statistics` di PostgreSQL.
-
-        Dataset jakarta_house_v3 memuat kolom tambahan 'njop/m2' yang merupakan
-        median NJOP per m² per kecamatan. Nilai ini disimpan di master_locations
-        untuk digunakan oleh ml_service saat inferensi berlangsung.
-
-        Returns:
-            Tuple (total_rows, total_locations, total_market_records)
-        """
-        df = pd.read_csv(file_path)
+    def validate_and_clean_csv(cls, file_path: str) -> tuple[pd.DataFrame, int]:
+        """Membaca dan memvalidasi berkas CSV properti tanpa mengubah tabel DB."""
+        df = cls.read_csv_safe(file_path)
         total_rows = int(len(df))
         if total_rows == 0:
             raise ValueError("Berkas CSV kosong atau tidak memiliki baris data.")
@@ -60,12 +108,12 @@ class DatasetService:
             df[num_col] = pd.to_numeric(df[num_col], errors="coerce")
 
         # Deteksi kolom NJOP (opsional, hadir di jakarta_house_v3)
-        has_njop = "njop/m2" in df.columns
-        if has_njop:
+        if "njop/m2" in df.columns:
             df["njop/m2"] = pd.to_numeric(df["njop/m2"], errors="coerce")
 
-        df["city"] = df["city"].astype(str).str.strip().str.slice(0, 50)
-        df["district"] = df["district"].astype(str).str.strip().str.slice(0, 50)
+        df = cls.normalize_location_names(df)
+        df["city"] = df["city"].astype(str).str.slice(0, 50)
+        df["district"] = df["district"].astype(str).str.slice(0, 50)
 
         df_clean = df.dropna(subset=["price", "surface_area", "building_area", "city", "district"]).copy()
         df_clean = df_clean[
@@ -86,6 +134,28 @@ class DatasetService:
             )
 
         df_clean["price_per_sqm"] = df_clean["price"] / df_clean["surface_area"]
+        return df_clean, total_rows
+
+    @classmethod
+    def validate_csv(cls, file_path: str) -> tuple[int, int, int]:
+        """Memvalidasi berkas CSV dan menghitung ringkasan lokasi/pasar tanpa mengubah DB."""
+        df_clean, total_rows = cls.validate_and_clean_csv(file_path)
+        total_locations = int(len(df_clean[["city", "district"]].drop_duplicates()))
+        total_cities = int(df_clean["city"].nunique())
+        return total_rows, total_locations, total_cities + total_locations
+
+    @classmethod
+    def sync_locations_and_stats_from_csv(cls, file_path: str) -> tuple[int, int, int]:
+        """
+        Membaca CSV properti (jakarta_house_v3 atau format sebelumnya), memvalidasi
+        kolom wajib, lalu menyinkronkan tabel `master_locations` (termasuk kolom
+        njop_per_m2 jika tersedia) dan `market_statistics` di PostgreSQL.
+
+        Returns:
+            Tuple (total_rows, total_locations, total_market_records)
+        """
+        df_clean, total_rows = cls.validate_and_clean_csv(file_path)
+        has_njop = "njop/m2" in df_clean.columns
 
         # --- Sinkronisasi master_locations ---
         # Hitung median njop/m2 per kombinasi city+district dari baris yang valid

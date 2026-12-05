@@ -72,33 +72,41 @@
                         <p class="text-xs font-semibold text-zinc-200 leading-none">{{ admin.full_name if admin else 'Abdul Rahman Hanif' }}</p>
                         <p class="text-[11px] text-zinc-400 font-mono mt-0.5">PM & QA Integration</p>
                     </div>
-                    <a href="{{ url_for('admin.logout') }}" 
-                       title="Keluar dari Sesi"
-                       class="text-xs text-zinc-400 hover:text-rose-400 bg-zinc-800 hover:bg-zinc-700/80 border border-zinc-700/80 px-2.5 py-1.5 rounded transition flex items-center space-x-1.5">
-                        <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>
-                        <span class="hidden sm:inline">Keluar</span>
-                    </a>
+                    <form action="{{ url_for('admin.logout') }}" method="POST" class="inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit"
+                           title="Keluar dari Sesi"
+                           class="text-xs text-zinc-400 hover:text-rose-400 bg-zinc-800 hover:bg-zinc-700/80 border border-zinc-700/80 px-2.5 py-1.5 rounded transition flex items-center space-x-1.5">
+                            <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>
+                            <span class="hidden sm:inline">Keluar</span>
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>
     </header>
 
-    <!-- CONTENT WRAPPER -->
-    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-6">
-
-        <!-- FLASH NOTIFICATION -->
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
+    <!-- FLOATING TOAST NOTIFICATION (AUTO-DISMISS) -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div id="toastContainer" class="fixed top-16 right-4 z-50 w-full max-w-sm space-y-2 pointer-events-none px-4 sm:px-0">
                 {% for category, message in messages %}
-                    <div class="rounded-lg p-3.5 text-xs flex items-center justify-between border {% if category == 'success' %}bg-emerald-950/60 border-emerald-800 text-emerald-300{% elif category == 'info' %}bg-blue-950/60 border-blue-800 text-blue-300{% else %}bg-rose-950/60 border-rose-800 text-rose-300{% endif %}">
-                        <div class="flex items-center space-x-2">
-                            <i class="fa-solid {% if category == 'success' %}fa-circle-check{% elif category == 'info' %}fa-circle-info{% else %}fa-circle-exclamation{% endif %} text-sm"></i>
-                            <span class="font-medium">{{ message }}</span>
+                    <div class="toast-alert pointer-events-auto rounded-xl px-4 py-3 text-xs flex items-start justify-between space-x-3 border shadow-2xl backdrop-blur-md transition-all duration-300 ease-out {% if category == 'success' %}bg-emerald-950/90 border-emerald-700/80 text-emerald-200{% elif category == 'info' %}bg-blue-950/90 border-blue-700/80 text-blue-200{% elif category == 'warning' %}bg-amber-950/90 border-amber-700/80 text-amber-200{% else %}bg-rose-950/90 border-rose-700/80 text-rose-200{% endif %}" role="alert">
+                        <div class="flex items-start space-x-2.5">
+                            <i class="fa-solid {% if category == 'success' %}fa-circle-check text-emerald-400{% elif category == 'info' %}fa-circle-info text-blue-400{% elif category == 'warning' %}fa-triangle-exclamation text-amber-400{% else %}fa-circle-exclamation text-rose-400{% endif %} text-sm mt-0.5"></i>
+                            <span class="font-medium leading-relaxed">{{ message }}</span>
                         </div>
+                        <button type="button" onclick="dismissToast(this.closest('.toast-alert'))" class="text-zinc-400 hover:text-white transition p-0.5 shrink-0" title="Tutup">
+                            <i class="fa-solid fa-xmark text-xs"></i>
+                        </button>
                     </div>
                 {% endfor %}
-            {% endif %}
-        {% endwith %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <!-- CONTENT WRAPPER -->
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-6">
 
         <!-- PAGE HEADER -->
         <div class="pb-2 border-b border-zinc-800">
@@ -185,9 +193,12 @@
                     <span class="text-indigo-400 bg-indigo-950/50 border border-indigo-800/80 px-1.5 py-0.5 rounded text-[10px]">POSTGRES</span>
                 </div>
                 <div class="mt-2.5">
-                    <div class="flex items-baseline space-x-2 font-mono">
-                        <span class="text-xl font-bold text-white">{{ "{:,}".format(dataset.total_records) if dataset else '0' }}</span>
-                        <span class="text-xs text-zinc-400">baris</span>
+                    <div class="flex items-baseline flex-wrap gap-x-2 font-mono">
+                        <span class="text-xl font-bold text-white">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else ("{:,}".format(dataset.total_records) if dataset else '0') }}</span>
+                        <span class="text-xs text-zinc-400">baris bersih</span>
+                        {% if raw_dataset_rows is defined and raw_dataset_rows > 0 and (raw_dataset_rows != active_dataset_rows or (active_model and active_model.version not in ['v1.0.0', 'v1.0'])) %}
+                        <span class="text-[10px] text-zinc-500">({{ "{:,}".format(raw_dataset_rows) }} mentah)</span>
+                        {% endif %}
                     </div>
                     <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
                         {{ total_locations }} Wilayah • {{ total_tables if total_tables else 9 }} Tabel Relasional
@@ -245,11 +256,13 @@
             </div>
 
             <form action="{{ url_for('admin.quick_predict') }}" method="POST" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 pt-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="col-span-2">
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">Kota / Wilayah</label>
-                    <select name="city" id="citySelect" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-blue-500">
+                    <select name="city" id="citySelect" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-blue-500" required>
+                        <option value="" disabled selected>Pilih Kota / Wilayah...</option>
                         {% for c in cities %}
-                            <option value="{{ c }}" {% if loop.first %}selected{% endif %}>{{ c }}</option>
+                            <option value="{{ c }}">{{ c }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -260,7 +273,7 @@
                         <input type="text" 
                                name="district" 
                                id="districtInput" 
-                               value="{{ all_locations[0].district if all_locations else '' }}" 
+                               value="" 
                                autocomplete="off" 
                                placeholder="Cari atau pilih kecamatan..." 
                                class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 pr-8 text-zinc-200 focus:outline-none focus:border-blue-500" 
@@ -281,20 +294,20 @@
 
                 <div>
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">Luas Tanah (m²)</label>
-                    <input type="number" name="surface_area" value="140" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
+                    <input type="number" name="surface_area" value="" placeholder="0" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
                 </div>
 
                 <div>
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">Luas Bangunan (m²)</label>
-                    <input type="number" name="building_area" value="160" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
+                    <input type="number" name="building_area" value="" placeholder="0" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
                 </div>
 
                 <div>
                     <label class="block text-[11px] font-mono text-zinc-400 mb-1">KT / KM / Carport</label>
                     <div class="grid grid-cols-3 gap-1">
-                        <input type="number" name="bed" value="3" min="0" title="Kamar Tidur" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono">
-                        <input type="number" name="bath" value="2" min="0" title="Kamar Mandi" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono">
-                        <input type="number" name="carport" value="2" min="0" title="Carport" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono">
+                        <input type="number" name="bed" value="" placeholder="KT" min="0" title="Kamar Tidur" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
+                        <input type="number" name="bath" value="" placeholder="KM" min="0" title="Kamar Mandi" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
+                        <input type="number" name="carport" value="" placeholder="C" min="0" title="Carport" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
                     </div>
                 </div>
 
@@ -421,14 +434,16 @@
                             <td class="py-3">
                                 <div class="flex items-center space-x-2">
                                     {% if not m.is_active %}
-                                        <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST">
+                                        <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST" class="switch-model-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                             <button type="submit" class="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-600 px-2.5 py-1 rounded transition">
                                                 Aktifkan
                                             </button>
                                         </form>
                                         {% if m.version not in ['v1.0.0', 'v1.0'] %}
-                                        <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus model {{ m.version }} beserta artefak dan data terkait?')">
-                                            <button type="submit" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model dan dataset terkait">
+                                        <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" class="delete-model-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="button" onclick="openDeleteModal(this.closest('form'), '{{ m.version }}')" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model">
                                                 <i class="fa-solid fa-trash-can text-[10px]"></i>
                                                 <span>Hapus</span>
                                             </button>
@@ -519,15 +534,25 @@
                         <p class="text-xs text-zinc-400 mb-4 font-sans">
                             Unggah berkas properti baru (misal: <code class="text-zinc-300 bg-zinc-800 px-1 py-0.5 rounded">dataset_properti.csv</code>) untuk memperbarui data latih dan memicu retraining model.
                         </p>
-                        <form action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-4 text-xs font-mono">
+                        <form id="uploadDatasetForm" action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-4 text-xs font-mono">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div>
                                 <label class="block text-zinc-400 mb-1.5 font-sans">Pilih Berkas (.csv):</label>
                                 <input type="file" name="dataset_file" accept=".csv" required
                                        class="w-full text-zinc-300 bg-zinc-900 border border-zinc-700 rounded-lg p-2 file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700 cursor-pointer">
                             </div>
-                            <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
-                                <i class="fa-solid fa-file-import"></i>
-                                <span>Unggah & Proses Dataset</span>
+                            <input type="hidden" name="combine_mode_submitted" value="1">
+                            <label class="flex items-start space-x-2.5 cursor-pointer select-none font-sans bg-zinc-900/70 border border-zinc-800 rounded-lg p-2.5 hover:border-zinc-700 transition">
+                                <input type="checkbox" name="combine_existing" value="true" checked
+                                       class="mt-0.5 rounded bg-zinc-950 border-zinc-600 text-blue-600 focus:ring-blue-500 focus:ring-offset-0">
+                                <span class="text-xs text-zinc-300 leading-snug">
+                                    Gabungkan dengan data lama
+                                    <span class="block text-[10px] text-zinc-500 mt-0.5">Jika tidak dicentang, model hanya dilatih dari dataset baru ini.</span>
+                                </span>
+                            </label>
+                            <button id="uploadSubmitBtn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
+                                <i id="uploadSubmitIcon" class="fa-solid fa-file-import"></i>
+                                <span id="uploadSubmitText">Unggah & Proses Dataset</span>
                             </button>
                         </form>
                     </div>
@@ -548,11 +573,14 @@
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 font-mono text-xs">
                                 <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
                                     <span class="text-zinc-500 text-[10px] block">NAMA BERKAS</span>
-                                    <span class="text-zinc-200 font-semibold truncate block mt-1" title="{{ dataset.file_name }}">{{ dataset.file_name }}</span>
+                                    <span class="text-zinc-200 font-semibold break-all text-[11px] leading-snug block mt-1" title="{{ dataset.file_name }}">{{ dataset.file_name }}</span>
                                 </div>
                                 <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
                                     <span class="text-zinc-500 text-[10px] block">VOLUME BARIS</span>
-                                    <span class="text-emerald-400 font-bold text-sm block mt-1">{{ "{:,}".format(dataset.total_records) }}</span>
+                                    <span class="text-emerald-400 font-bold text-sm block mt-1">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else "{:,}".format(dataset.total_records) }} bersih</span>
+                                    {% if raw_dataset_rows is defined and raw_dataset_rows > 0 and (raw_dataset_rows != active_dataset_rows or (active_model and active_model.version not in ['v1.0.0', 'v1.0'])) %}
+                                    <span class="text-zinc-500 text-[10px] block mt-0.5">{{ "{:,}".format(raw_dataset_rows) }} mentah</span>
+                                    {% endif %}
                                 </div>
                                 <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
                                     <span class="text-zinc-500 text-[10px] block">UKURAN BERKAS</span>
@@ -607,6 +635,44 @@
             </div>
         </div>
 
+        <!-- BROADCAST NOTIFIKASI IN-APP (MOBILE) -->
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl shadow-lg p-5">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
+                <div class="flex items-center space-x-2 text-xs font-mono text-zinc-200">
+                    <i class="fa-solid fa-bullhorn text-amber-400"></i>
+                    <span class="font-bold">BROADCAST NOTIFIKASI IN-APP (MOBILE)</span>
+                </div>
+                <span class="text-[11px] font-mono text-zinc-500">Kirim pengumuman ke seluruh pengguna aktif</span>
+            </div>
+            <form action="{{ url_for('admin.broadcast_notification') }}" method="POST" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end text-xs font-mono">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="lg:col-span-3">
+                    <label class="block text-zinc-400 mb-1.5 font-sans">Tipe Notifikasi</label>
+                    <select name="notif_type" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-blue-500">
+                        <option value="MARKET_UPDATE">MARKET_UPDATE (Pembaruan Pasar)</option>
+                        <option value="SYSTEM">SYSTEM (Info Sistem / Model)</option>
+                        <option value="MARKET_TREND">MARKET_TREND (Tren Harga)</option>
+                    </select>
+                </div>
+                <div class="lg:col-span-4">
+                    <label class="block text-zinc-400 mb-1.5 font-sans">Judul Notifikasi</label>
+                    <input type="text" name="title" minlength="3" maxlength="150" required placeholder="Contoh: Pembaruan Tren Harga DKI Jakarta"
+                           class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="lg:col-span-3">
+                    <label class="block text-zinc-400 mb-1.5 font-sans">Pesan Singkat</label>
+                    <textarea name="message" rows="1" minlength="5" maxlength="1000" required placeholder="Ringkasan informasi untuk pengguna mobile..."
+                              class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-blue-500"></textarea>
+                </div>
+                <div class="lg:col-span-2">
+                    <button type="submit" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        <span>Kirim Broadcast</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+
     </main>
 
     <!-- FOOTER -->
@@ -622,6 +688,31 @@
             </div>
         </div>
     </footer>
+
+    <!-- MODAL KONFIRMASI HAPUS MODEL -->
+    <div id="deleteConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+        <div class="bg-zinc-900 border border-zinc-700/80 rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+            <div class="flex items-start space-x-3">
+                <div class="w-9 h-9 rounded-lg bg-rose-950/80 border border-rose-800/80 text-rose-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-trash-can text-sm"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Hapus Model</h3>
+                    <p class="text-xs text-zinc-400 mt-1">
+                        Hapus model <span id="deleteModalVersion" class="font-mono text-zinc-200 font-semibold"></span> beserta artefak dan datasetnya?
+                    </p>
+                </div>
+            </div>
+            <div class="flex justify-end space-x-2 pt-2 border-t border-zinc-800">
+                <button type="button" onclick="closeDeleteModal()" class="px-3 py-1.5 text-xs rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition">
+                    Batal
+                </button>
+                <button type="button" id="confirmDeleteBtn" class="px-3 py-1.5 text-xs rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold transition">
+                    Hapus
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- JAVASCRIPT LOGIC -->
     <script>
@@ -640,9 +731,9 @@
 
         // CHART 1: Model Comparison (Dinamis dari Basis Data)
         const ctxModel = document.getElementById('modelChart').getContext('2d');
-        const modelLabels = [{% for m in models %}'{{ m.model_name }} ({{ m.version }})'{% if not loop.last %}, {% endif %}{% endfor %}];
-        const modelScores = [{% for m in models %}{{ (m.r2_score * 100)|round(2) }}{% if not loop.last %}, {% endif %}{% endfor %}];
-        const modelColors = [{% for m in models %}'{{ "#2563eb" if m.is_active else "#52525b" }}'{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelLabels = [{% for m in models %}{{ (m.model_name ~ ' (' ~ m.version ~ ')')|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelScores = [{% for m in models %}{{ (m.r2_score * 100)|round(2)|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelColors = [{% for m in models %}{{ ("#2563eb" if m.is_active else "#52525b")|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
 
         new Chart(ctxModel, {
             type: 'bar',
@@ -683,8 +774,8 @@
 
         // CHART 2: Regional Property Price Distribution (Dinamis dari MarketStatistic)
         const ctxPrice = document.getElementById('priceChart').getContext('2d');
-        const cityLabels = [{% for s in market_stats %}'{{ s.city }}'{% if not loop.last %}, {% endif %}{% endfor %}];
-        const cityPrices = [{% for s in market_stats %}{{ (s.avg_price_per_sqm / 1000000)|round(1) }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const cityLabels = [{% for s in market_stats %}{{ s.city|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const cityPrices = [{% for s in market_stats %}{{ (s.avg_price_per_sqm / 1000000)|round(1)|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
 
         new Chart(ctxPrice, {
             type: 'bar',
@@ -745,14 +836,22 @@
         function renderDistrictDropdown(filterText = '') {
             if (!citySelect || !districtDropdown) return;
             const selectedCity = citySelect.value;
+            districtDropdown.innerHTML = '';
+
+            if (!selectedCity) {
+                const hintItem = document.createElement('div');
+                hintItem.className = 'px-3 py-2 text-zinc-500 italic text-[11px]';
+                hintItem.textContent = 'Pilih kota terlebih dahulu';
+                districtDropdown.appendChild(hintItem);
+                return;
+            }
+
             let districts = getDistrictsForCity(selectedCity);
 
             if (filterText.trim()) {
                 const query = filterText.toLowerCase();
                 districts = districts.filter(d => d.toLowerCase().includes(query));
             }
-
-            districtDropdown.innerHTML = '';
 
             if (districts.length === 0) {
                 const emptyItem = document.createElement('div');
@@ -768,7 +867,13 @@
                 if (dist.toLowerCase() === districtInput.value.trim().toLowerCase()) {
                     item.classList.add('bg-zinc-800', 'text-blue-400', 'font-semibold');
                 }
-                item.innerHTML = `<span>${dist}</span><span class="text-[10px] text-zinc-500 font-mono">${selectedCity}</span>`;
+                const distSpan = document.createElement('span');
+                distSpan.textContent = dist;
+                const citySpan = document.createElement('span');
+                citySpan.className = 'text-[10px] text-zinc-500 font-mono';
+                citySpan.textContent = selectedCity;
+                item.appendChild(distSpan);
+                item.appendChild(citySpan);
                 item.addEventListener('click', () => {
                     districtInput.value = dist;
                     closeDistrictDropdown();
@@ -789,6 +894,94 @@
             districtDropdown.classList.add('hidden');
             if (districtChevron) districtChevron.classList.remove('rotate-180');
         }
+
+        function dismissToast(el) {
+            if (!el) return;
+            el.classList.add('opacity-0', '-translate-y-2');
+            setTimeout(() => {
+                el.remove();
+                const container = document.getElementById('toastContainer');
+                if (container && container.children.length === 0) {
+                    container.remove();
+                }
+            }, 250);
+        }
+
+        document.querySelectorAll('.toast-alert').forEach(toast => {
+            let timer = setTimeout(() => dismissToast(toast), 4500);
+            toast.addEventListener('mouseenter', () => clearTimeout(timer));
+            toast.addEventListener('mouseleave', () => {
+                timer = setTimeout(() => dismissToast(toast), 2000);
+            });
+        });
+
+        let pendingDeleteForm = null;
+        const deleteModal = document.getElementById('deleteConfirmModal');
+        const deleteModalVersion = document.getElementById('deleteModalVersion');
+        const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+
+        function openDeleteModal(form, version) {
+            pendingDeleteForm = form;
+            if (deleteModalVersion) deleteModalVersion.textContent = version;
+            if (deleteModal) {
+                deleteModal.classList.remove('hidden');
+                deleteModal.classList.add('flex');
+            }
+        }
+
+        function closeDeleteModal() {
+            pendingDeleteForm = null;
+            if (deleteModal) {
+                deleteModal.classList.add('hidden');
+                deleteModal.classList.remove('flex');
+            }
+        }
+
+        if (confirmDeleteBtn) {
+            confirmDeleteBtn.addEventListener('click', () => {
+                if (pendingDeleteForm) {
+                    confirmDeleteBtn.disabled = true;
+                    confirmDeleteBtn.textContent = 'Menghapus...';
+                    const formToSubmit = pendingDeleteForm;
+                    closeDeleteModal();
+                    formToSubmit.submit();
+                }
+            });
+        }
+
+        const uploadForm = document.getElementById('uploadDatasetForm');
+        const uploadBtn = document.getElementById('uploadSubmitBtn');
+        const uploadIcon = document.getElementById('uploadSubmitIcon');
+        const uploadText = document.getElementById('uploadSubmitText');
+        if (uploadForm && uploadBtn) {
+            uploadForm.addEventListener('submit', () => {
+                uploadBtn.disabled = true;
+                if (uploadIcon) uploadIcon.className = 'fa-solid fa-spinner fa-spin';
+                if (uploadText) uploadText.textContent = 'Memproses & Melatih Model...';
+            });
+        }
+
+        document.querySelectorAll('.switch-model-form').forEach(f => {
+            f.addEventListener('submit', () => {
+                const btn = f.querySelector('button[type="submit"]');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = 'Memuat...';
+                }
+            });
+        });
+
+        if (deleteModal) {
+            deleteModal.addEventListener('click', (e) => {
+                if (e.target === deleteModal) closeDeleteModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && deleteModal && !deleteModal.classList.contains('hidden')) {
+                closeDeleteModal();
+            }
+        });
 
         if (districtInput && districtDropdown && citySelect) {
             districtInput.addEventListener('focus', () => {
@@ -813,12 +1006,7 @@
             }
 
             citySelect.addEventListener('change', () => {
-                const districts = getDistrictsForCity(citySelect.value);
-                if (districts.length > 0) {
-                    districtInput.value = districts[0];
-                } else {
-                    districtInput.value = '';
-                }
+                districtInput.value = '';
                 renderDistrictDropdown('');
             });
 

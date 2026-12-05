@@ -4,6 +4,7 @@ import logging
 from flask import current_app
 from app.models.ml import MLModel
 from app.models.location import MarketStatistic, MasterLocation
+from app.services.dataset_service import DatasetService
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +161,7 @@ class MLService:
         Nilai ini dibutuhkan oleh model XGBoost v2 (jakarta_house_v3) sebagai
         fitur 'njop/m2' dan turunannya 'total_njop_land'.
         """
+        city, district = DatasetService.normalize_location_pair(city, district)
         # Coba baca dari database terlebih dahulu
         try:
             loc = MasterLocation.query.filter_by(
@@ -189,6 +191,7 @@ class MLService:
         Kalkulasi estimasi berbasis agregasi statistik pasar riil.
         Digunakan sebagai fallback cerdas jika artefak .pkl tidak tersedia.
         """
+        city, district = DatasetService.normalize_location_pair(city, district)
         base_rate = None
         try:
             stat = MarketStatistic.query.filter_by(city=city, district=district).first()
@@ -222,6 +225,7 @@ class MLService:
         model_info = cls.get_active_model_info()
         model = cls.get_model()
         start_time = time.time()
+        city, district = DatasetService.normalize_location_pair(city, district)
 
         predicted_price = None
 

@@ -46,6 +46,40 @@ def test_update_profile_info(client):
     assert data["data"]["phone_number"] == "089876543210"
 
 
+def test_register_returns_phone_and_profile_validation(client):
+    """Memverifikasi phone_number muncul saat register dan validasi PUT /profile konsisten (BE-05)."""
+    email = f"profile_{uuid.uuid4().hex[:8]}@test.com"
+    reg_res = client.post("/api/v1/auth/register", json={
+        "full_name": "Valid User Name",
+        "email": email,
+        "password": "Password123!",
+        "confirm_password": "Password123!",
+        "phone_number": "08123456789"
+    })
+    assert reg_res.status_code == 201
+    assert reg_res.get_json()["data"]["phone_number"] == "08123456789"
+
+    login_res = client.post("/api/v1/auth/login", json={"email": email, "password": "Password123!"})
+    token = login_res.get_json()["data"]["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res_blank = client.put("/api/v1/auth/profile", json={"full_name": "   "}, headers=headers)
+    assert res_blank.status_code == 400
+    assert res_blank.get_json()["error_code"] == "INVALID_INPUT_SCHEMA"
+
+    res_short = client.put("/api/v1/auth/profile", json={"full_name": "AB"}, headers=headers)
+    assert res_short.status_code == 400
+    assert res_short.get_json()["error_code"] == "INVALID_INPUT_SCHEMA"
+
+    res_bad_phone = client.put("/api/v1/auth/profile", json={"phone_number": "not-a-phone"}, headers=headers)
+    assert res_bad_phone.status_code == 400
+    assert res_bad_phone.get_json()["error_code"] == "INVALID_INPUT_SCHEMA"
+
+    res_clear_phone = client.put("/api/v1/auth/profile", json={"phone_number": ""}, headers=headers)
+    assert res_clear_phone.status_code == 200
+    assert res_clear_phone.get_json()["data"]["phone_number"] is None
+
+
 def test_update_password_flow(client):
     """Memverifikasi alur penggantian kata sandi (sukses, sandi lama salah, sandi baru pendek)."""
     old_pass = "OldPassword123!"
@@ -79,9 +113,17 @@ def test_update_password_flow(client):
     res_valid = client.put("/api/v1/auth/profile", json=valid_payload, headers=headers)
     assert res_valid.status_code == 200
 
-    # 4. Verifikasi login dengan kata sandi baru
+    # 3b. Token lama wajib dicabut setelah penggantian kata sandi (TOKEN_REVOKED)
+    old_token_res = client.get("/api/v1/auth/me", headers=headers)
+    assert old_token_res.status_code == 401
+    assert old_token_res.get_json().get("error_code") == "TOKEN_REVOKED"
+
+    # 4. Verifikasi login dengan kata sandi baru dan akses /me dengan token baru
     login_new = client.post("/api/v1/auth/login", json={"email": email, "password": new_pass})
     assert login_new.status_code == 200
+    new_token = login_new.get_json()["data"]["access_token"]
+    new_token_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_token}"})
+    assert new_token_res.status_code == 200
 
 
 def test_fcm_token_sync(client):
@@ -101,13 +143,28 @@ def test_fcm_token_sync(client):
 
 
 def test_auth_logout(client):
-    """Memverifikasi endpoint POST /api/v1/auth/logout."""
-    token, _, _ = get_auth_token(client)
+    """Memverifikasi POST /api/v1/auth/logout mencabut token lama via token_version (BE-08)."""
+    password = "Password123!"
+    token, _, email = get_auth_token(client, password=password)
     headers = {"Authorization": f"Bearer {token}"}
 
     res = client.post("/api/v1/auth/logout", headers=headers)
     assert res.status_code == 200
     assert res.get_json()["status"] == "success"
+
+    # Token lama harus ditolak karena token_version telah dinaikkan
+    revoked_res = client.get("/api/v1/auth/me", headers=headers)
+    assert revoked_res.status_code == 401
+    revoked_json = revoked_res.get_json()
+    assert revoked_json["status"] == "error"
+    assert revoked_json["error_code"] == "TOKEN_REVOKED"
+
+    # Login ulang menghasilkan token baru dengan token_version terbaru
+    relogin = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert relogin.status_code == 200
+    new_token = relogin.get_json()["data"]["access_token"]
+    me_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_token}"})
+    assert me_res.status_code == 200
 
 
 # ============================================================================
@@ -144,23 +201,28 @@ def test_get_notifications_and_mark_as_read(client, app):
         db.session.commit()
         notif1_id = str(notif1.id)
 
-    # 1. Ambil notifikasi User A
+    # 1. Ambil notifikasi User A (1 welcome notif + 2 notif dummy = 3)
     get_res = client.get("/api/v1/notifications", headers=headers_a)
     assert get_res.status_code == 200
     data = get_res.get_json()["data"]
-    assert data["unread_count"] == 2
-    assert len(data["items"]) == 2
-    assert data["items"][0]["title"] in ["Tren Pasar Jakarta Selatan", "Model Baru Diaktifkan"]
+    assert data["unread_count"] == 3
+    assert len(data["items"]) == 3
+    titles = {item["title"] for item in data["items"]}
+    assert {
+        "Selamat Datang di HousePrice!",
+        "Tren Pasar Jakarta Selatan",
+        "Model Baru Diaktifkan",
+    }.issubset(titles)
 
     # 2. Tandai notif1 sebagai telah dibaca
     read_res = client.patch(f"/api/v1/notifications/{notif1_id}/read", headers=headers_a)
     assert read_res.status_code == 200
     assert read_res.get_json()["status"] == "success"
 
-    # 3. Verifikasi unread_count berkurang menjadi 1
+    # 3. Verifikasi unread_count berkurang menjadi 2
     get_res_after = client.get("/api/v1/notifications", headers=headers_a)
     assert get_res_after.status_code == 200
-    assert get_res_after.get_json()["data"]["unread_count"] == 1
+    assert get_res_after.get_json()["data"]["unread_count"] == 2
 
     # 4. User B mencoba menandai notif milik User A -> 404 (RESOURCE_NOT_FOUND)
     token_b, _, _ = get_auth_token(client)
@@ -175,4 +237,46 @@ def test_notifications_unauthorized(client):
     res = client.get("/api/v1/notifications")
     assert res.status_code == 401
     assert res.get_json()["status"] == "error"
+
+
+def test_notifications_unread_only_and_read_all(client, app):
+    """Memverifikasi filter ?unread_only=true dan endpoint PATCH /notifications/read-all (BE-03)."""
+    token, user_id, _ = get_auth_token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Pengguna baru memiliki 1 notifikasi welcome; tambahkan 1 lagi
+    with app.app_context():
+        extra_notif = Notification(
+            id=uuid.uuid4(),
+            user_id=uuid.UUID(user_id),
+            title="Pembaruan Dataset",
+            message="Dataset properti DKI Jakarta telah diperbarui",
+            type="MARKET_UPDATE",
+            is_read=False,
+        )
+        db.session.add(extra_notif)
+        db.session.commit()
+
+    res_unread = client.get("/api/v1/notifications?unread_only=true", headers=headers)
+    assert res_unread.status_code == 200
+    unread_data = res_unread.get_json()["data"]
+    assert unread_data["unread_count"] == 2
+    assert len(unread_data["items"]) == 2
+
+    res_read_all = client.patch("/api/v1/notifications/read-all", headers=headers)
+    assert res_read_all.status_code == 200
+    read_all_json = res_read_all.get_json()
+    assert read_all_json["status"] == "success"
+    assert read_all_json["data"]["updated_count"] == 2
+
+    res_unread_after = client.get("/api/v1/notifications?unread_only=true", headers=headers)
+    assert res_unread_after.status_code == 200
+    assert res_unread_after.get_json()["data"]["unread_count"] == 0
+    assert res_unread_after.get_json()["data"]["items"] == []
+
+    res_all_after = client.get("/api/v1/notifications", headers=headers)
+    assert res_all_after.status_code == 200
+    all_items = res_all_after.get_json()["data"]["items"]
+    assert len(all_items) == 2
+    assert all(item["is_read"] is True for item in all_items)
 

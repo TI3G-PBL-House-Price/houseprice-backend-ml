@@ -1,7 +1,10 @@
 import jwt
+import logging
 from functools import wraps
 from flask import request, jsonify, current_app
 from app.models.user import User
+
+logger = logging.getLogger(__name__)
 
 def token_required(f):
     @wraps(f)
@@ -36,6 +39,20 @@ def token_required(f):
                     "message": "Pengguna tidak ditemukan atau akun telah dinonaktifkan"
                 }), 401
 
+            token_version = payload.get("token_version")
+            expected_version = int(current_user.token_version or 1)
+            if (
+                token_version is None
+                or isinstance(token_version, bool)
+                or not isinstance(token_version, int)
+                or token_version != expected_version
+            ):
+                return jsonify({
+                    "status": "error",
+                    "error_code": "TOKEN_REVOKED",
+                    "message": "Sesi token telah dicabut, silakan masuk kembali"
+                }), 401
+
         except jwt.ExpiredSignatureError:
             return jsonify({
                 "status": "error",
@@ -46,10 +63,11 @@ def token_required(f):
                 "status": "error",
                 "message": "Tanda tangan token tidak valid atau telah dimanipulasi"
             }), 401
-        except Exception as e:
+        except Exception:
+            logger.exception("Kesalahan internal saat memverifikasi token JWT")
             return jsonify({
                 "status": "error",
-                "message": f"Terjadi kesalahan otentikasi: {str(e)}"
+                "message": "Terjadi kesalahan internal saat memverifikasi otentikasi"
             }), 401
 
         return f(current_user, *args, **kwargs)

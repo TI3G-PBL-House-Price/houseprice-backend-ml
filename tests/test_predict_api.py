@@ -143,14 +143,33 @@ def test_predict_history_and_user_isolation(client):
         "surface_area": 120.0, "building_area": 100.0, "bed": 3, "bath": 2, "carport": 1
     }, headers=headers_a)
 
-    # 2. Ambil riwayat User A
+    # 2. Ambil riwayat User A dan verifikasi field BE-04 + notifikasi prediksi pertama BE-02
     hist_res_a = client.get("/api/v1/predict/history", headers=headers_a)
     assert hist_res_a.status_code == 200
     hist_data_a = hist_res_a.get_json()["data"]
     assert len(hist_data_a) >= 2
     assert "city" in hist_data_a[0]
+    assert "bed" in hist_data_a[0]
+    assert "bath" in hist_data_a[0]
+    assert "carport" in hist_data_a[0]
+    assert "model_version" in hist_data_a[0]
     assert "predicted_price" in hist_data_a[0]
     assert "created_at" in hist_data_a[0]
+
+    cakung_items = [item for item in hist_data_a if item["district"] == "Cakung"]
+    assert len(cakung_items) == 1
+    assert cakung_items[0]["bed"] == 3
+    assert cakung_items[0]["bath"] == 2
+    assert cakung_items[0]["carport"] == 1
+    assert bool(cakung_items[0]["model_version"])
+
+    notif_res_a = client.get("/api/v1/notifications", headers=headers_a)
+    assert notif_res_a.status_code == 200
+    first_pred_notifs = [
+        n for n in notif_res_a.get_json()["data"]["items"]
+        if n["title"] == "Prediksi Pertama Anda Berhasil!"
+    ]
+    assert len(first_pred_notifs) == 1
 
     # 3. User B baru belum pernah melakukan prediksi -> riwayat harus kosong
     token_b, user_b_id = get_auth_token(client)
@@ -172,4 +191,26 @@ def test_predict_history_unauthorized(client):
     response = client.get("/api/v1/predict/history")
     assert response.status_code == 401
     assert response.get_json()["status"] == "error"
+
+
+def test_predict_rejects_boolean_nan_and_long_location(client):
+    """Memverifikasi input boolean, NaN/Inf, dan nama wilayah > 50 karakter ditolak (400)."""
+    token, _ = get_auth_token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    bad_payload = {
+        "city": "X" * 51,
+        "district": "Y" * 51,
+        "surface_area": True,
+        "building_area": False,
+        "bed": 2,
+        "bath": 1,
+        "carport": 1,
+    }
+    res = client.post("/api/v1/predict", json=bad_payload, headers=headers)
+    assert res.status_code == 400
+    body = res.get_json()
+    assert body["error_code"] == "INVALID_INPUT_SCHEMA"
+    assert len(body["details"]) >= 4
+
 

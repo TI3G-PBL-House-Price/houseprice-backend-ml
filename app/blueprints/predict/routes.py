@@ -1,16 +1,33 @@
+import math
 import uuid
+import logging
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 from app.extensions import db
 from app.models.log import PredictionLog
 from app.middlewares.auth_guard import token_required
+from app.middlewares.rate_limit import rate_limit
 from app.services.ml_service import MLService
+from app.services.notification_service import NotificationService
 
+logger = logging.getLogger(__name__)
 predict_bp = Blueprint("predict", __name__)
+
+
+def _is_valid_area(value) -> bool:
+    """Memvalidasi luas tanah/bangunan sebagai angka terhingga antara 1 dan 999,999.99 m²."""
+    return (
+        value is not None
+        and not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(value)
+        and 1 <= value <= 999999.99
+    )
 
 
 @predict_bp.route("", methods=["POST"], strict_slashes=False)
 @predict_bp.route("/", methods=["POST"], strict_slashes=False)
+@rate_limit(limit=60, window_seconds=60, key_prefix="predict", methods=("POST",))
 @token_required
 def predict_price(current_user):
     """
@@ -35,22 +52,25 @@ def predict_price(current_user):
         details.append("Field 'city' wajib diisi dengan nama kota/wilayah yang valid")
     else:
         city = city.strip()
+        if len(city) > 50:
+            details.append("Panjang 'city' maksimal 50 karakter")
 
     district = payload.get("district")
     if not district or not isinstance(district, str) or not district.strip():
         details.append("Field 'district' wajib diisi dengan nama kecamatan/kawasan yang valid")
     else:
         district = district.strip()
+        if len(district) > 50:
+            details.append("Panjang 'district' maksimal 50 karakter")
 
-    # Validasi surface_area
+    # Validasi surface_area & building_area
     surface_area = payload.get("surface_area")
-    if surface_area is None or not isinstance(surface_area, (int, float)) or surface_area < 1:
-        details.append("Nilai luas tanah (surface_area) harus berupa angka dan minimal 1 m²")
+    if not _is_valid_area(surface_area):
+        details.append("Nilai luas tanah (surface_area) harus berupa angka terhingga antara 1 dan 999999.99 m²")
 
-    # Validasi building_area
     building_area = payload.get("building_area")
-    if building_area is None or not isinstance(building_area, (int, float)) or building_area < 1:
-        details.append("Nilai luas bangunan (building_area) harus berupa angka dan minimal 1 m²")
+    if not _is_valid_area(building_area):
+        details.append("Nilai luas bangunan (building_area) harus berupa angka terhingga antara 1 dan 999999.99 m²")
 
     # Validasi bed
     bed = payload.get("bed")
@@ -107,6 +127,17 @@ def predict_price(current_user):
         db.session.add(log_entry)
         db.session.commit()
 
+        try:
+            if PredictionLog.query.filter_by(user_id=current_user.id).count() == 1:
+                NotificationService.safe_create_notification(
+                    user_id=current_user.id,
+                    title="Prediksi Pertama Anda Berhasil!",
+                    message=f"Estimasi properti di {district}, {city} telah tersimpan ke riwayat akun Anda.",
+                    notif_type="SYSTEM",
+                )
+        except Exception as notif_exc:
+            logger.warning(f"Gagal memeriksa trigger notifikasi prediksi pertama: {notif_exc}")
+
         return jsonify({
             "status": "success",
             "message": "Estimasi harga properti berhasil dihitung",
@@ -128,13 +159,14 @@ def predict_price(current_user):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
+        logger.exception("Gagal mengeksekusi inferensi harga properti")
         return jsonify({
             "status": "error",
             "error_code": "INTERNAL_SERVER_ERROR",
             "message": "Terjadi kesalahan internal komputasi saat mengeksekusi inferensi",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada layanan prediksi"]
         }), 500
 
 
@@ -175,9 +207,13 @@ def get_prediction_history(current_user):
                 "id": str(item.id),
                 "city": item.city,
                 "district": item.district,
+                "bed": int(item.bed),
+                "bath": int(item.bath),
+                "carport": int(item.carport),
                 "surface_area": float(item.surface_area),
                 "building_area": float(item.building_area),
                 "predicted_price": float(item.predicted_price),
+                "model_version": item.model_version,
                 "created_at": item.created_at.isoformat() if item.created_at else None
             }
             for item in records
@@ -189,10 +225,11 @@ def get_prediction_history(current_user):
             "data": history_items
         }), 200
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Gagal mengambil riwayat prediksi pengguna")
         return jsonify({
             "status": "error",
             "error_code": "DATABASE_ERROR",
             "message": "Gagal mengambil data riwayat prediksi dari basis data",
-            "details": [str(e)]
+            "details": ["Terjadi kesalahan internal pada basis data"]
         }), 500
