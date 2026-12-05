@@ -918,6 +918,67 @@ def test_split_ratio_and_small_dataset_adj_r2_guards(app, ensure_retrain_dataset
                 c.post(f"/admin/delete-model/{created_id}")
 
 
+def test_admin_broadcast_notification(client, app):
+    """Memverifikasi broadcast notifikasi in-app dari Web Admin ke pengguna mobile aktif (BE-03)."""
+    from app.models.notification import Notification
+    from app.models.user import User
+
+    unique_email = f"broadcast_{uuid.uuid4().hex[:8]}@test.com"
+    reg_res = client.post("/api/v1/auth/register", json={
+        "full_name": "Broadcast Target User",
+        "email": unique_email,
+        "password": "Password123!",
+        "confirm_password": "Password123!",
+    })
+    assert reg_res.status_code == 201
+    target_user_id = uuid.UUID(reg_res.get_json()["data"]["id"])
+
+    login_admin(client)
+
+    # 1. Validasi payload tidak valid -> 400
+    bad_res = client.post("/admin/notifications/broadcast", json={
+        "title": "Hi",
+        "message": "Pendek",
+        "notif_type": "UNKNOWN_TYPE",
+    })
+    assert bad_res.status_code == 400
+    assert bad_res.get_json()["error_code"] == "INVALID_INPUT_SCHEMA"
+
+    # 2. Kirim broadcast valid -> 201
+    broadcast_title = f"Pembaruan Harga {uuid.uuid4().hex[:6]}"
+    ok_res = client.post("/admin/notifications/broadcast", json={
+        "title": broadcast_title,
+        "message": "Indeks harga properti kuartal terbaru sudah tersedia untuk simulasi.",
+        "notif_type": "MARKET_UPDATE",
+    })
+    assert ok_res.status_code == 201
+    res_json = ok_res.get_json()
+    assert res_json["status"] == "success"
+    assert res_json["data"]["recipients_count"] >= 1
+    assert res_json["data"]["type"] == "MARKET_UPDATE"
+
+    with app.app_context():
+        user_notif = Notification.query.filter_by(
+            user_id=target_user_id,
+            title=broadcast_title,
+        ).first()
+        assert user_notif is not None
+        assert user_notif.type == "MARKET_UPDATE"
+
+        audit = SystemAuditLog.query.filter_by(action_type="NOTIFICATION_BROADCAST").order_by(
+            SystemAuditLog.created_at.desc()
+        ).first()
+        assert audit is not None
+        assert broadcast_title in audit.description
+
+        # Bersihkan user uji
+        target_user = db.session.get(User, target_user_id)
+        if target_user:
+            db.session.delete(target_user)
+            db.session.commit()
+
+
+
 
 
 
