@@ -84,7 +84,7 @@ python run.py
 ```
 
 Setelah server aktif di `http://127.0.0.1:5000`:
-* 🌐 **Web Admin Console:** Akses [http://localhost:5000/admin/login](http://localhost:5000/admin/login) (Kredensial: `admin_hanif` / `Admin123!`).
+* 🌐 **Web Admin Console:** Akses [http://localhost:5000/admin/login](http://localhost:5000/admin/login) (gunakan akun admin dan `SEED_ADMIN_PASSWORD` dari `.env`).
 * 🩺 **Health Check API:** Akses [http://localhost:5000/health](http://localhost:5000/health) untuk memverifikasi kesiapan server dan database.
 
 > [!NOTE]
@@ -143,8 +143,12 @@ DB_NAME=houseprice_db
 DB_USER=houseprice_admin
 DB_PASSWORD=houseprice_secret_pass
 
+SEED_ADMIN_PASSWORD=ganti-password-admin-kuat-minimal-12-karakter
+SEED_DEMO_USERS=true
+SEED_USER_PASSWORD=ganti-password-user-demo-lokal
+
 MODEL_PATH=models_artefacts/house_price_xgb_model.pkl
-ALLOWED_ORIGINS=*
+ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ```
 
 ### Langkah 5: Jalankan Basis Data PostgreSQL
@@ -205,18 +209,23 @@ docker-compose down
 
 ---
 
-## 🔑 Kredensial Default Seeder
+## 🔑 Konfigurasi Kredensial Seeder & Rotasi Password
 
-Setelah menjalankan `python seed.py`, Anda dapat menggunakan akun bawaan berikut untuk pengujian:
+Demi keamanan repositori publik, **tidak ada kata sandi bawaan yang di-hardcode** pada `seed.py`. Pastikan variabel berikut tersedia di `.env` (atau Environment Variables produksi) sebelum menjalankan `python seed.py`:
 
 ### 1. Akun Web Admin Console (`http://localhost:5000/admin/login`)
-* **Username:** `admin_hanif` (`hanif@houseprice.id`), `admin_nuril`, `admin_abidau`, `admin_pingka`, `admin_jasmine`
-* **Kata Sandi:** `Admin123!`
+* **Daftar Username Resmi:** `admin_hanif` (`hanif@houseprice.id`), `admin_nuril`, `admin_abidau`, `admin_pingka`, `admin_jasmine`
+* **Kata Sandi:** Dibaca dari variabel environment `SEED_ADMIN_PASSWORD` (minimal 8 karakter).
+* **Rotasi Password di Produksi / Lokal:** Gunakan perintah Flask CLI tanpa perlu menyentuh SQL manual:
+  ```bash
+  flask reset-admin-password --identity admin_hanif
+  # Atau untuk memperbarui seluruh admin aktif sekaligus:
+  flask reset-admin-password --all
+  ```
 
-### 2. Akun Pengguna Mobile (Untuk Testing Endpoint API)
-* **Akun 1:** `budi.santoso@gmail.com` / `Password123!`
-* **Akun 2:** `siti.rahma@gmail.com` / `Password123!`
-* **Akun 3:** `kevin.wijaya@gmail.com` / `Password123!`
+### 2. Akun Pengguna Mobile Demo (Opsional untuk Lokal / CI)
+* Aktif hanya jika `SEED_DEMO_USERS=true` pada `.env`, dengan kata sandi dari `SEED_USER_PASSWORD` (biarkan `false` di lingkungan produksi).
+* **Email Demo:** `budi.santoso@gmail.com`, `siti.rahma@gmail.com`, `kevin.wijaya@gmail.com`
 
 ---
 

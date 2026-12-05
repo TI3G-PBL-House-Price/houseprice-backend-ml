@@ -80,6 +80,11 @@ jobs:
           DB_NAME: houseprice_test_db
           DB_USER: test_admin
           DB_PASSWORD: test_password
+          SECRET_KEY: test-secret-key-for-ci-minimum-32-chars
+          JWT_SECRET_KEY: test-jwt-secret-key-for-ci-minimum-32-chars
+          SEED_ADMIN_PASSWORD: ci-test-admin-password
+          SEED_DEMO_USERS: "true"
+          SEED_USER_PASSWORD: ci-test-user-password
           FLASK_APP: run.py
         run: |
           flask db upgrade
@@ -93,7 +98,9 @@ jobs:
           DB_NAME: houseprice_test_db
           DB_USER: test_admin
           DB_PASSWORD: test_password
-          SECRET_KEY: test-secret-key-for-ci
+          SECRET_KEY: test-secret-key-for-ci-minimum-32-chars
+          JWT_SECRET_KEY: test-jwt-secret-key-for-ci-minimum-32-chars
+          SEED_ADMIN_PASSWORD: ci-test-admin-password
           FLASK_APP: run.py
         run: |
           pytest --verbose --cov=app tests/
