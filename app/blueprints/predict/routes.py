@@ -204,9 +204,13 @@ def get_prediction_history(current_user):
                 "id": str(item.id),
                 "city": item.city,
                 "district": item.district,
+                "bed": int(item.bed),
+                "bath": int(item.bath),
+                "carport": int(item.carport),
                 "surface_area": float(item.surface_area),
                 "building_area": float(item.building_area),
                 "predicted_price": float(item.predicted_price),
+                "model_version": item.model_version,
                 "created_at": item.created_at.isoformat() if item.created_at else None
             }
             for item in records
