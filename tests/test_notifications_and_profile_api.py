@@ -113,9 +113,17 @@ def test_update_password_flow(client):
     res_valid = client.put("/api/v1/auth/profile", json=valid_payload, headers=headers)
     assert res_valid.status_code == 200
 
-    # 4. Verifikasi login dengan kata sandi baru
+    # 3b. Token lama wajib dicabut setelah penggantian kata sandi (TOKEN_REVOKED)
+    old_token_res = client.get("/api/v1/auth/me", headers=headers)
+    assert old_token_res.status_code == 401
+    assert old_token_res.get_json().get("error_code") == "TOKEN_REVOKED"
+
+    # 4. Verifikasi login dengan kata sandi baru dan akses /me dengan token baru
     login_new = client.post("/api/v1/auth/login", json={"email": email, "password": new_pass})
     assert login_new.status_code == 200
+    new_token = login_new.get_json()["data"]["access_token"]
+    new_token_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_token}"})
+    assert new_token_res.status_code == 200
 
 
 def test_fcm_token_sync(client):

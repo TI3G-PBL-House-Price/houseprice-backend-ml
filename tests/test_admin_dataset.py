@@ -7,6 +7,8 @@ from app.models.ml import DatasetMetadata
 from app.models.location import MasterLocation, MarketStatistic
 from app.models.log import SystemAuditLog
 
+TEST_ADMIN_PASSWORD = os.getenv("SEED_ADMIN_PASSWORD", "ci-test-admin-password")
+
 
 def _snapshot_market_tables():
     """Menyimpan snapshot MasterLocation dan MarketStatistic sebelum pengujian."""
@@ -39,11 +41,12 @@ def _restore_market_tables(locs, stats):
         db.session.add(MarketStatistic(**st))
     db.session.commit()
 
-def login_admin(client, identity="admin_hanif", password="Admin123!"):
+def login_admin(client, identity="admin_hanif", password=None):
     """Helper untuk mengautentikasi sesi administrator."""
+    resolved_password = password if password is not None else TEST_ADMIN_PASSWORD
     return client.post("/admin/login", data={
         "identity": identity,
-        "password": password
+        "password": resolved_password
     }, follow_redirects=True)
 
 
@@ -914,7 +917,7 @@ def test_split_ratio_and_small_dataset_adj_r2_guards(app, ensure_retrain_dataset
             if created_id:
                 login_admin(app.test_client())
                 c = app.test_client()
-                c.post("/admin/login", data={"identity": "admin_hanif", "password": "Admin123!"})
+                c.post("/admin/login", data={"identity": "admin_hanif", "password": TEST_ADMIN_PASSWORD})
                 c.post(f"/admin/delete-model/{created_id}")
 
 
