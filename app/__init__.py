@@ -1,11 +1,17 @@
 import click
-from flask import Flask, redirect, url_for
+from flask import Flask, redirect, url_for, jsonify, flash, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 from app.config import Config
 from app.extensions import db, bcrypt, migrate, cors
 
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
+    if hasattr(config_class, "validate_runtime_security"):
+        config_class.validate_runtime_security(app.config)
+
+    # Hormati header reverse proxy (Traefik/Nginx pada Coolify) untuk remote_addr & https
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     # Inisialisasi Ekstensi
     db.init_app(app)
@@ -47,6 +53,24 @@ def create_app(config_class=Config):
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.astimezone(WIB).strftime(fmt)
+
+    @app.after_request
+    def _apply_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
+    @app.errorhandler(413)
+    def _handle_payload_too_large(_error):
+        if request.path.startswith("/api/") or request.is_json:
+            return jsonify({
+                "status": "error",
+                "error_code": "PAYLOAD_TOO_LARGE",
+                "message": "Ukuran data atau berkas melebihi batas maksimal server (16 MB).",
+            }), 413
+        flash("Ukuran berkas melebihi batas maksimal 16 MB.", "danger")
+        return redirect(url_for("admin.dashboard"))
 
     @app.route("/", methods=["GET"])
     def index():
