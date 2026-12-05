@@ -1,12 +1,15 @@
 import math
 import uuid
+import logging
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 from app.extensions import db
 from app.models.log import PredictionLog
 from app.middlewares.auth_guard import token_required
 from app.services.ml_service import MLService
+from app.services.notification_service import NotificationService
 
+logger = logging.getLogger(__name__)
 predict_bp = Blueprint("predict", __name__)
 
 
@@ -122,6 +125,17 @@ def predict_price(current_user):
         db.session.add(log_entry)
         db.session.commit()
 
+        try:
+            if PredictionLog.query.filter_by(user_id=current_user.id).count() == 1:
+                NotificationService.safe_create_notification(
+                    user_id=current_user.id,
+                    title="Prediksi Pertama Anda Berhasil!",
+                    message=f"Estimasi properti di {district}, {city} telah tersimpan ke riwayat akun Anda.",
+                    notif_type="SYSTEM",
+                )
+        except Exception as notif_exc:
+            logger.warning(f"Gagal memeriksa trigger notifikasi prediksi pertama: {notif_exc}")
+
         return jsonify({
             "status": "success",
             "message": "Estimasi harga properti berhasil dihitung",
@@ -190,9 +204,13 @@ def get_prediction_history(current_user):
                 "id": str(item.id),
                 "city": item.city,
                 "district": item.district,
+                "bed": int(item.bed),
+                "bath": int(item.bath),
+                "carport": int(item.carport),
                 "surface_area": float(item.surface_area),
                 "building_area": float(item.building_area),
                 "predicted_price": float(item.predicted_price),
+                "model_version": item.model_version,
                 "created_at": item.created_at.isoformat() if item.created_at else None
             }
             for item in records

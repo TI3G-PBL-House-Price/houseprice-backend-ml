@@ -4,18 +4,35 @@ from app.extensions import db, bcrypt
 from app.models.user import User
 from app.utils.jwt_helper import generate_access_token
 from app.middlewares.auth_guard import token_required
+from app.services.notification_service import NotificationService
 
 auth_bp = Blueprint("auth", __name__)
+
+def _normalize_phone_number(raw_phone):
+    """Menormalisasi dan memvalidasi nomor telepon opsional (maks. 20 karakter)."""
+    if raw_phone is None:
+        return None, None
+    if not isinstance(raw_phone, str):
+        return None, "Format 'phone_number' harus berupa teks string"
+    cleaned = raw_phone.strip()
+    if not cleaned:
+        return None, None
+    if len(cleaned) > 20:
+        return None, "Nomor telepon maksimal 20 karakter"
+    if not re.match(r"^[0-9+\-\s()]+$", cleaned):
+        return None, "Format nomor telepon hanya boleh berisi angka atau simbol +, -, (), spasi"
+    return cleaned, None
+
 
 @auth_bp.route("/register", methods=["POST"])
 def register():
     data = request.get_json() or {}
     
-    full_name = data.get("full_name", "").strip()
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
-    confirm_password = data.get("confirm_password", "")
-    phone_number = data.get("phone_number", "").strip() or None
+    full_name = (data.get("full_name") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    confirm_password = data.get("confirm_password") or ""
+    phone_number, phone_err = _normalize_phone_number(data.get("phone_number"))
     fcm_token = data.get("fcm_token")
 
     # Validasi input batas minimal & skema
@@ -23,8 +40,8 @@ def register():
         return jsonify({"status": "error", "message": "Nama lengkap harus antara 3 hingga 100 karakter"}), 400
     if not email or len(email) > 100 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         return jsonify({"status": "error", "message": "Format alamat email tidak valid"}), 400
-    if phone_number and len(phone_number) > 20:
-        return jsonify({"status": "error", "message": "Nomor telepon maksimal 20 karakter"}), 400
+    if phone_err:
+        return jsonify({"status": "error", "message": phone_err}), 400
     if not password or len(password) < 8:
         return jsonify({"status": "error", "message": "Kata sandi minimal 8 karakter"}), 400
     if not confirm_password:
@@ -49,6 +66,17 @@ def register():
 
     try:
         db.session.add(new_user)
+        db.session.flush()
+        NotificationService.create_notification(
+            user_id=new_user.id,
+            title="Selamat Datang di HousePrice!",
+            message=(
+                f"Halo {new_user.full_name}, akun Anda siap digunakan untuk "
+                "estimasi harga rumah, cek kewajaran, dan simulasi KPR."
+            ),
+            notif_type="SYSTEM",
+            commit=False,
+        )
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -61,6 +89,7 @@ def register():
             "id": str(new_user.id),
             "full_name": new_user.full_name,
             "email": new_user.email,
+            "phone_number": new_user.phone_number,
             "created_at": new_user.created_at.isoformat()
         }
     }), 201
@@ -163,7 +192,14 @@ def update_profile(current_user):
 
         current_user.password_hash = bcrypt.generate_password_hash(new_password, rounds=12).decode("utf-8")
 
-    if full_name is not None and isinstance(full_name, str) and full_name.strip():
+    if "full_name" in payload and full_name is not None:
+        if not isinstance(full_name, str):
+            return jsonify({
+                "status": "error",
+                "error_code": "INVALID_INPUT_SCHEMA",
+                "message": "Nama lengkap harus berupa teks string",
+                "details": ["Field 'full_name' harus berupa teks string"]
+            }), 400
         cleaned_name = full_name.strip()
         if len(cleaned_name) < 3 or len(cleaned_name) > 100:
             return jsonify({
@@ -174,14 +210,14 @@ def update_profile(current_user):
             }), 400
         current_user.full_name = cleaned_name
 
-    if phone_number is not None and isinstance(phone_number, str):
-        cleaned_phone = phone_number.strip()
-        if len(cleaned_phone) > 20:
+    if "phone_number" in payload:
+        cleaned_phone, phone_err = _normalize_phone_number(phone_number)
+        if phone_err:
             return jsonify({
                 "status": "error",
                 "error_code": "INVALID_INPUT_SCHEMA",
-                "message": "Nomor telepon maksimal 20 karakter",
-                "details": ["Panjang 'phone_number' maksimal 20 karakter"]
+                "message": phone_err,
+                "details": [phone_err]
             }), 400
         current_user.phone_number = cleaned_phone
 
@@ -244,13 +280,19 @@ def update_fcm_token(current_user):
 @auth_bp.route("/logout", methods=["POST"], strict_slashes=False)
 @token_required
 def logout(current_user):
-    # Hapus token FCM jika tersimpan saat pengguna keluar
-    if current_user.fcm_token:
-        current_user.fcm_token = None
-        try:
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
+    # Cabut seluruh token aktif pengguna via token_version dan hapus token FCM
+    current_user.token_version = int(current_user.token_version or 1) + 1
+    current_user.fcm_token = None
+    try:
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "error_code": "DATABASE_ERROR",
+            "message": "Gagal mencabut sesi otentikasi saat logout",
+            "details": [str(e)]
+        }), 500
 
     return jsonify({
         "status": "success",

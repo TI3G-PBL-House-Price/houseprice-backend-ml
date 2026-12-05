@@ -36,6 +36,20 @@ def token_required(f):
                     "message": "Pengguna tidak ditemukan atau akun telah dinonaktifkan"
                 }), 401
 
+            token_version = payload.get("token_version")
+            expected_version = int(current_user.token_version or 1)
+            if (
+                token_version is None
+                or isinstance(token_version, bool)
+                or not isinstance(token_version, int)
+                or token_version != expected_version
+            ):
+                return jsonify({
+                    "status": "error",
+                    "error_code": "TOKEN_REVOKED",
+                    "message": "Sesi token telah dicabut, silakan masuk kembali"
+                }), 401
+
         except jwt.ExpiredSignatureError:
             return jsonify({
                 "status": "error",

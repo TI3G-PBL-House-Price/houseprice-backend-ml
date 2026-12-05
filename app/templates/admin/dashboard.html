@@ -635,6 +635,44 @@
             </div>
         </div>
 
+        <!-- BROADCAST NOTIFIKASI IN-APP (MOBILE) -->
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl shadow-lg p-5">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
+                <div class="flex items-center space-x-2 text-xs font-mono text-zinc-200">
+                    <i class="fa-solid fa-bullhorn text-amber-400"></i>
+                    <span class="font-bold">BROADCAST NOTIFIKASI IN-APP (MOBILE)</span>
+                </div>
+                <span class="text-[11px] font-mono text-zinc-500">Kirim pengumuman ke seluruh pengguna aktif</span>
+            </div>
+            <form action="{{ url_for('admin.broadcast_notification') }}" method="POST" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end text-xs font-mono">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="lg:col-span-3">
+                    <label class="block text-zinc-400 mb-1.5 font-sans">Tipe Notifikasi</label>
+                    <select name="notif_type" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-blue-500">
+                        <option value="MARKET_UPDATE">MARKET_UPDATE (Pembaruan Pasar)</option>
+                        <option value="SYSTEM">SYSTEM (Info Sistem / Model)</option>
+                        <option value="MARKET_TREND">MARKET_TREND (Tren Harga)</option>
+                    </select>
+                </div>
+                <div class="lg:col-span-4">
+                    <label class="block text-zinc-400 mb-1.5 font-sans">Judul Notifikasi</label>
+                    <input type="text" name="title" minlength="3" maxlength="150" required placeholder="Contoh: Pembaruan Tren Harga DKI Jakarta"
+                           class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="lg:col-span-3">
+                    <label class="block text-zinc-400 mb-1.5 font-sans">Pesan Singkat</label>
+                    <textarea name="message" rows="1" minlength="5" maxlength="1000" required placeholder="Ringkasan informasi untuk pengguna mobile..."
+                              class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-blue-500"></textarea>
+                </div>
+                <div class="lg:col-span-2">
+                    <button type="submit" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        <span>Kirim Broadcast</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+
     </main>
 
     <!-- FOOTER -->
