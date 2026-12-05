@@ -36,6 +36,7 @@ from app.models import (
 from app.services.ml_service import MLService
 from app.services.dataset_service import DatasetService
 from app.services.training_service import TrainingService
+from app.services.notification_service import NotificationService
 import logging
 
 logger = logging.getLogger(__name__)
@@ -483,6 +484,12 @@ def upload_dataset():
             db.session.add(audit)
             db.session.commit()
 
+            NotificationService.safe_broadcast_notification(
+                title="Pembaruan Dataset Properti",
+                message=f"Dataset '{filename}' telah diunggah dan model {new_model.version} siap digunakan.",
+                notif_type="MARKET_UPDATE",
+            )
+
             r2_pct = round(eval_data["Testing"]["R2"] * 100, 2)
             counts = eval_data.get("counts", {})
             base_cnt = counts.get("base_count", 0)
@@ -613,6 +620,12 @@ def retrain():
         status_note = "aktif" if activate else "standby"
         msg = f"Model {new_model.version} berhasil dilatih (R²={r2_pct}%, status {status_note})."
 
+        NotificationService.safe_broadcast_notification(
+            title=f"Model Prediksi Baru ({new_model.version})",
+            message=f"Model ML {new_model.version} telah dilatih dengan akurasi R² {r2_pct}%.",
+            notif_type="SYSTEM",
+        )
+
         if request.is_json:
             return jsonify({
                 "status": "success",
@@ -674,6 +687,12 @@ def switch_model(model_id):
 
         # Invalidate in-memory cache agar MLService langsung memuat target_model.model_file_path
         MLService.reset_cache()
+
+        NotificationService.safe_broadcast_notification(
+            title=f"Model Aktif Diperbarui ({target_model.version})",
+            message=f"Sistem prediksi kini menggunakan model {target_model.model_name} versi {target_model.version}.",
+            notif_type="SYSTEM",
+        )
 
         flash(f"Model aktif berhasil dialihkan ke {target_model.version}.", "success")
     except Exception as e:

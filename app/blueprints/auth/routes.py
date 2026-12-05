@@ -4,6 +4,7 @@ from app.extensions import db, bcrypt
 from app.models.user import User
 from app.utils.jwt_helper import generate_access_token
 from app.middlewares.auth_guard import token_required
+from app.services.notification_service import NotificationService
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -65,6 +66,17 @@ def register():
 
     try:
         db.session.add(new_user)
+        db.session.flush()
+        NotificationService.create_notification(
+            user_id=new_user.id,
+            title="Selamat Datang di HousePrice!",
+            message=(
+                f"Halo {new_user.full_name}, akun Anda siap digunakan untuk "
+                "estimasi harga rumah, cek kewajaran, dan simulasi KPR."
+            ),
+            notif_type="SYSTEM",
+            commit=False,
+        )
         db.session.commit()
     except Exception as e:
         db.session.rollback()
