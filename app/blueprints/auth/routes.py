@@ -244,13 +244,19 @@ def update_fcm_token(current_user):
 @auth_bp.route("/logout", methods=["POST"], strict_slashes=False)
 @token_required
 def logout(current_user):
-    # Hapus token FCM jika tersimpan saat pengguna keluar
-    if current_user.fcm_token:
-        current_user.fcm_token = None
-        try:
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
+    # Cabut seluruh token aktif pengguna via token_version dan hapus token FCM
+    current_user.token_version = int(current_user.token_version or 1) + 1
+    current_user.fcm_token = None
+    try:
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "error_code": "DATABASE_ERROR",
+            "message": "Gagal mencabut sesi otentikasi saat logout",
+            "details": [str(e)]
+        }), 500
 
     return jsonify({
         "status": "success",
