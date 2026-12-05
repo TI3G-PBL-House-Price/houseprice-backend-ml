@@ -1,6 +1,6 @@
 # Web Framework & API Utilities
-Flask==3.0.3
-Flask-Cors==4.0.1
+Flask==3.1.3
+Flask-Cors==6.0.0
 marshmallow>=3.21.1
 
 # Database & ORM
@@ -10,8 +10,8 @@ psycopg2-binary>=2.9.9
 
 # Keamanan, Hashing & Token JWT
 Flask-Bcrypt==1.0.1
-PyJWT==2.8.0
-python-dotenv==1.0.1
+PyJWT==2.15.0
+python-dotenv==1.2.2
 
 # Machine Learning Runtime & Data Processing (Dukungan Python 3.13)
 scikit-learn>=1.5.2
