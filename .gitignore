@@ -33,3 +33,7 @@ uploads/datasets/*
 .vscode/
 .idea/
 .DS_Store
+
+# Firebase Admin SDK Credentials (Kritis - Rahasia)
+*-firebase-adminsdk-*.json
+firebase-service-account*.json

@@ -911,6 +911,11 @@ def broadcast_notification():
             db.session.add(audit)
 
         db.session.commit()
+        NotificationService.dispatch_push_broadcast(
+            title=title,
+            message=message,
+            notif_type=notif_type,
+        )
         success_msg = (
             f"Notifikasi '{title}' berhasil dikirim ke {recipients_count} pengguna aktif."
         )

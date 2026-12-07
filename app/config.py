@@ -39,6 +39,9 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     MODEL_PATH = os.getenv("MODEL_PATH", "models_artefacts/house_price_xgb_model.pkl")
+    FCM_ENABLED = os.getenv("FCM_ENABLED", "true").strip().lower() in ("true", "1", "yes")
+    FIREBASE_CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "").strip()
+    FIREBASE_CREDENTIALS_JSON = os.getenv("FIREBASE_CREDENTIALS_JSON", "").strip()
     ALLOWED_ORIGINS = [
         origin.strip()
         for origin in os.getenv(
