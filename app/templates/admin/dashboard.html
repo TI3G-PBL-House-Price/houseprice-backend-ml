@@ -192,7 +192,7 @@
                         {% if active_model %}{{ r2_pct }}%{% else %}-{% endif %}
                     </div>
                     <div class="mt-1 text-[11px] font-mono text-cyan-500 truncate">
-                        R² {% if active_model %}{{ active_model.r2_score }}{% else %}-{% endif %} · {{ active_model.model_name if active_model else '-' }}
+                        R² {% if active_model %}{{ active_model.r2_score }} · {{ active_model.version }}{% else %}-{% endif %}
                     </div>
                 </div>
                 <div class="relative w-12 h-12 shrink-0 hidden sm:flex items-center justify-center">
