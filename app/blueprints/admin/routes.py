@@ -353,10 +353,18 @@ def dashboard():
     total_predictions = PredictionLog.query.count()
     total_locations = MasterLocation.query.count()
     
-    # Hitung rata-rata latensi
+    # Hitung rata-rata latensi & distribusi kota kueri prediksi
     avg_latency_query = db.session.query(db.func.avg(PredictionLog.latency_ms)).scalar()
     avg_latency = round(float(avg_latency_query), 1) if avg_latency_query else 0.0
     total_tables = len(db.metadata.tables)
+    city_query_rows = (
+        db.session.query(PredictionLog.city, db.func.count(PredictionLog.id))
+        .group_by(PredictionLog.city)
+        .order_by(db.func.count(PredictionLog.id).desc())
+        .limit(6)
+        .all()
+    )
+    city_query_stats = [{"city": row[0] or "Lainnya", "count": int(row[1])} for row in city_query_rows]
 
     # Susun daftar unik kota/wilayah dari master locations
     cities = []
@@ -419,6 +427,7 @@ def dashboard():
         total_locations=total_locations,
         total_tables=total_tables,
         avg_latency=avg_latency,
+        city_query_stats=city_query_stats,
         all_locations=all_locations,
     )
 
