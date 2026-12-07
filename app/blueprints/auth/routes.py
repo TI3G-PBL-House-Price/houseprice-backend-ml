@@ -104,17 +104,26 @@ def register():
     try:
         db.session.add(new_user)
         db.session.flush()
+        welcome_title = "Selamat Datang di HousePrice!"
+        welcome_message = (
+            f"Halo {new_user.full_name}, akun Anda siap digunakan untuk "
+            "estimasi harga rumah, cek kewajaran, dan simulasi KPR."
+        )
         NotificationService.create_notification(
             user_id=new_user.id,
-            title="Selamat Datang di HousePrice!",
-            message=(
-                f"Halo {new_user.full_name}, akun Anda siap digunakan untuk "
-                "estimasi harga rumah, cek kewajaran, dan simulasi KPR."
-            ),
+            title=welcome_title,
+            message=welcome_message,
             notif_type="SYSTEM",
             commit=False,
         )
         db.session.commit()
+        if new_user.fcm_token:
+            NotificationService.dispatch_push_to_user(
+                user_id=new_user.id,
+                title=welcome_title,
+                message=welcome_message,
+                notif_type="SYSTEM",
+            )
     except Exception:
         db.session.rollback()
         logger.exception("Gagal mendaftarkan akun pengguna baru")
