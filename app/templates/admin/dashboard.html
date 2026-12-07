@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard Telemetri & Model ML | HousePrice Admin</title>
+    <title>Dashboard Telemetri &amp; Model ML | HousePrice Admin</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -12,76 +12,147 @@
             darkMode: 'class',
             theme: {
                 extend: {
-                    colors: {
-                        zinc: {
-                            850: '#1e1e24',
-                            900: '#18181b',
-                            950: '#09090b',
-                        }
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
                     }
                 }
             }
+        }
+        if (localStorage.getItem('hp_admin_theme') === 'light') {
+            document.documentElement.classList.remove('dark');
         }
     </script>
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <!-- Font Awesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Plus Jakarta Sans', sans-serif; }
-        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        :root {
+            --bg-canvas: #F3F6FA;
+            --bg-surface: rgba(255, 255, 255, 0.92);
+            --bg-subtle: #F1F5F9;
+            --border-line: rgba(15, 23, 42, 0.09);
+            --border-input: #CBD5E1;
+            --text-primary: #0F172A;
+            --text-secondary: #475569;
+            --text-muted: #64748B;
+            --hover-bg: rgba(15, 23, 42, 0.04);
+            --dot-color: rgba(15, 23, 42, 0.06);
+            --panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+            --panel-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.06);
+        }
+
+        html.dark {
+            --bg-canvas: #05080F;
+            --bg-surface: rgba(13, 18, 30, 0.78);
+            --bg-subtle: rgba(19, 26, 42, 0.9);
+            --border-line: rgba(148, 163, 184, 0.12);
+            --border-input: rgba(148, 163, 184, 0.22);
+            --text-primary: #F8FAFC;
+            --text-secondary: #94A3B8;
+            --text-muted: #64748B;
+            --hover-bg: rgba(59, 130, 246, 0.08);
+            --dot-color: rgba(148, 163, 184, 0.08);
+            --panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            --panel-shadow: 0 8px 32px -8px rgba(0, 0, 0, 0.55);
+        }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: var(--bg-canvas);
+            background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
+            background-size: 24px 24px;
+            color: var(--text-primary);
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+
+        html.dark body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(600px circle at 18% 8%, rgba(59, 130, 246, 0.11), transparent 60%),
+                radial-gradient(500px circle at 85% 22%, rgba(6, 182, 212, 0.07), transparent 55%);
+            z-index: 0;
+        }
+
+        .glass-panel {
+            background-color: var(--bg-surface);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--border-line);
+            box-shadow: var(--panel-highlight), var(--panel-shadow);
+        }
+
+        .bg-subtle { background-color: var(--bg-subtle); }
+        .border-line { border-color: var(--border-line); }
+        .border-input { border-color: var(--border-input); }
+        .text-primary { color: var(--text-primary); }
+        .text-secondary { color: var(--text-secondary); }
+        .text-muted { color: var(--text-muted); }
+        .hover-bg:hover { background-color: var(--hover-bg); }
+        .tabular-nums { font-variant-numeric: tabular-nums; }
+
+        .input-tech:focus {
+            outline: none;
+            border-color: #3B82F6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+        }
     </style>
 </head>
-<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white relative">
 
-    <!-- TOP HEADER -->
-    <header class="bg-zinc-900 border-b border-zinc-800 sticky top-0 z-50">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-14">
-                <!-- Left: Branding -->
-                <div class="flex items-center space-x-3">
-                    <div class="w-8 h-8 rounded bg-zinc-800 border border-zinc-700 flex items-center justify-center text-blue-400 font-bold text-sm">
-                        <i class="fa-solid fa-cube text-xs"></i>
-                    </div>
-                    <div class="flex items-center space-x-2">
-                        <span class="font-bold text-sm text-white tracking-tight">HousePrice</span>
-                        <span class="text-zinc-600">/</span>
-                        <span class="text-xs text-zinc-300 font-mono">ml-admin-console</span>
-                    </div>
+    <!-- TOP GLASS HEADER -->
+    <header class="h-14 glass-panel border-t-0 border-x-0 sticky top-0 z-40 px-4 sm:px-6">
+        <div class="max-w-7xl mx-auto h-full flex items-center justify-between gap-3">
+            <!-- Left: Branding -->
+            <div class="flex items-center space-x-3 min-w-0">
+                <div class="w-8 h-8 rounded-lg bg-[#0B192E] border border-blue-400/30 shadow-[0_0_15px_rgba(59,130,246,0.25)] flex items-center justify-center shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" class="w-5 h-5" aria-hidden="true">
+                        <path d="M9 28 L32 8 L55 28 L50 32.5 L32 16.5 L14 32.5 Z" fill="#F8FAFC"/>
+                        <rect x="18" y="43" width="7.5" height="11" rx="2" fill="#F8FAFC"/>
+                        <rect x="28.25" y="37" width="7.5" height="17" rx="2" fill="#F8FAFC"/>
+                        <rect x="38.5" y="31" width="7.5" height="23" rx="2" fill="#3B82F6"/>
+                    </svg>
                 </div>
-
-                <!-- Middle: Engine Health Pill -->
-                <div class="hidden md:flex items-center space-x-3 text-xs bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-full font-mono">
-                    <span class="flex items-center space-x-1.5 text-emerald-400 font-medium">
-                        <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                        <span>API ONLINE</span>
+                <div class="flex items-center space-x-2.5 min-w-0">
+                    <span class="text-sm font-semibold text-primary tracking-tight truncate">HousePrice</span>
+                    <span class="text-muted hidden sm:inline">/</span>
+                    <span class="hidden sm:inline text-xs font-mono text-secondary">ml-admin-console</span>
+                    <span class="hidden md:inline-flex items-center space-x-1.5 text-[11px] font-mono text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span>{{ active_model.model_name if active_model else 'XGBRegressor (Utama)' }} ({{ active_model.version if active_model else 'v1.0.0' }})</span>
                     </span>
-                    <span class="text-zinc-700">|</span>
-                    <span class="text-zinc-400">Model: <strong class="text-zinc-200">{{ active_model.model_name if active_model else 'XGBRegressor (Utama)' }} ({{ active_model.version if active_model else 'v1.0.0' }})</strong></span>
-                    <span class="text-zinc-700">|</span>
-                    <span class="text-zinc-400">DB: <span class="text-zinc-300">PostgreSQL 15</span></span>
+                </div>
+            </div>
+
+            <!-- Right: Theme Toggle, Admin Info & Logout -->
+            <div class="flex items-center space-x-2.5 shrink-0">
+                <button type="button" onclick="toggleTheme()" class="h-8 px-2.5 rounded-lg border border-line bg-subtle hover-bg text-xs text-secondary hover:text-primary transition flex items-center space-x-1.5" title="Ubah Tema">
+                    <i id="themeIcon" class="fa-solid fa-sun text-amber-400"></i>
+                    <span id="themeLabel" class="hidden sm:inline font-medium">Light</span>
+                </button>
+
+                <div class="text-right hidden sm:block pl-1">
+                    <p class="text-xs font-semibold text-primary leading-none">{{ admin.full_name if admin else 'Abdul Rahman Hanif' }}</p>
+                    <p class="text-[11px] text-muted font-mono mt-0.5">PM &amp; QA Integration</p>
                 </div>
 
-                <!-- Right: Admin Profile & Logout -->
-                <div class="flex items-center space-x-3">
-                    <div class="text-right hidden sm:block">
-                        <p class="text-xs font-semibold text-zinc-200 leading-none">{{ admin.full_name if admin else 'Abdul Rahman Hanif' }}</p>
-                        <p class="text-[11px] text-zinc-400 font-mono mt-0.5">PM & QA Integration</p>
-                    </div>
-                    <form action="{{ url_for('admin.logout') }}" method="POST" class="inline">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit"
-                           title="Keluar dari Sesi"
-                           class="text-xs text-zinc-400 hover:text-rose-400 bg-zinc-800 hover:bg-zinc-700/80 border border-zinc-700/80 px-2.5 py-1.5 rounded transition flex items-center space-x-1.5">
-                            <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>
-                            <span class="hidden sm:inline">Keluar</span>
-                        </button>
-                    </form>
-                </div>
+                <form action="{{ url_for('admin.logout') }}" method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit"
+                       title="Keluar dari Sesi"
+                       class="h-8 px-2.5 rounded-lg border border-line bg-subtle hover-bg text-xs text-secondary hover:text-rose-500 transition flex items-center space-x-1.5">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                        <span class="hidden sm:inline">Keluar</span>
+                    </button>
+                </form>
             </div>
         </div>
     </header>
@@ -96,7 +167,7 @@
                             <i class="fa-solid {% if category == 'success' %}fa-circle-check text-emerald-400{% elif category == 'info' %}fa-circle-info text-blue-400{% elif category == 'warning' %}fa-triangle-exclamation text-amber-400{% else %}fa-circle-exclamation text-rose-400{% endif %} text-sm mt-0.5"></i>
                             <span class="font-medium leading-relaxed">{{ message }}</span>
                         </div>
-                        <button type="button" onclick="dismissToast(this.closest('.toast-alert'))" class="text-zinc-400 hover:text-white transition p-0.5 shrink-0" title="Tutup">
+                        <button type="button" onclick="dismissToast(this.closest('.toast-alert'))" class="text-slate-400 hover:text-white transition p-0.5 shrink-0" title="Tutup">
                             <i class="fa-solid fa-xmark text-xs"></i>
                         </button>
                     </div>
@@ -105,161 +176,157 @@
         {% endif %}
     {% endwith %}
 
-    <!-- CONTENT WRAPPER -->
-    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-6">
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 w-full space-y-5 relative z-10">
 
-        <!-- PAGE HEADER -->
-        <div class="pb-2 border-b border-zinc-800">
-            <h1 class="text-lg font-bold text-white tracking-tight">Konsol Evaluasi & Telemetri Model ML</h1>
-            <p class="text-xs text-zinc-400">Monitoring metrik regresi inferensi harga properti dan integrasi REST API</p>
-        </div>
+        <!-- 1. TELEMETRY KPI STRIP -->
+        {% set r2_pct = ((active_model.r2_score * 100)|round(2)) if active_model else 0 %}
+        {% set ds_ratio = ((active_dataset_rows / raw_dataset_rows * 100)|round(1)) if (raw_dataset_rows is defined and raw_dataset_rows > 0 and active_dataset_rows is defined) else 100 %}
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
 
-        <!-- 4 ESSENTIAL METRIC CARDS -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <!-- Card 1: Model R2 -->
-            <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
-                <div class="flex items-center justify-between text-xs text-zinc-400 font-mono">
-                    <span>R² DETERMINASI</span>
-                    <span class="text-emerald-400 bg-emerald-950/50 border border-emerald-800/80 px-1.5 py-0.5 rounded text-[10px]">PASS ≥ 80%</span>
-                </div>
-                <div class="mt-2.5">
-                    <div class="flex items-baseline space-x-2 font-mono">
-                        <span class="text-2xl font-bold text-white">{% if active_model %}{{ (active_model.r2_score * 100)|round(2) }}%{% else %}-{% endif %}</span>
-                        <span class="text-xs text-zinc-400">({% if active_model %}{{ active_model.r2_score }}{% else %}-{% endif %})</span>
+            <!-- KPI 1: R2 Determinasi + Radial Ring -->
+            <div class="glass-panel rounded-xl p-4 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-secondary">Akurasi Model</div>
+                    <div class="mt-1 text-xl sm:text-2xl font-bold text-primary tabular-nums tracking-tight">
+                        {% if active_model %}{{ r2_pct }}%{% else %}-{% endif %}
                     </div>
-                    <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        Algoritma: {{ active_model.model_name if active_model else '-' }}
-                    </p>
+                    <div class="mt-1 text-[11px] font-mono text-cyan-500 truncate">
+                        R² {% if active_model %}{{ active_model.r2_score }}{% else %}-{% endif %} · {{ active_model.model_name if active_model else '-' }}
+                    </div>
+                </div>
+                <div class="relative w-12 h-12 shrink-0 hidden sm:flex items-center justify-center">
+                    <svg class="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
+                        <circle cx="18" cy="18" r="15" fill="none" stroke="currentColor" stroke-width="3" class="text-slate-500/20"/>
+                        <circle cx="18" cy="18" r="15" fill="none" stroke="url(#gradR2)" stroke-width="3" stroke-linecap="round" stroke-dasharray="{{ r2_pct if r2_pct <= 100 else 100 }} 100"/>
+                        <defs>
+                            <linearGradient id="gradR2" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="#3B82F6"/>
+                                <stop offset="100%" stop-color="#06B6D4"/>
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                    <span class="absolute text-[9px] font-mono font-semibold text-primary">PASS</span>
                 </div>
             </div>
 
-            <!-- Card 2: MAE -->
-            <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
-                <div class="flex items-center justify-between text-xs text-zinc-400 font-mono">
-                    <span>MEAN ABSOLUTE ERROR</span>
-                    <span class="text-blue-400 bg-blue-950/50 border border-blue-800/80 px-1.5 py-0.5 rounded text-[10px]">VALIDATION</span>
-                </div>
-                <div class="mt-2.5">
-                    <div class="flex items-baseline space-x-2 font-mono">
-                        {% if active_model and active_model.mae_score %}
-                            {% if active_model.mae_score >= 1000000000 %}
-                                <span class="text-xl font-bold text-white">Rp {{ (active_model.mae_score / 1000000000)|round(2) }} Miliar</span>
-                            {% elif active_model.mae_score >= 1000000 %}
-                                <span class="text-xl font-bold text-white">Rp {{ (active_model.mae_score / 1000000)|round(2) }} Juta</span>
-                            {% else %}
-                                <span class="text-xl font-bold text-white">{{ active_model.mae_score }}</span>
-                            {% endif %}
+            <!-- KPI 2: Error Validasi (MAE & RMSE) -->
+            <div class="glass-panel rounded-xl p-4 flex flex-col justify-between">
+                <div class="text-[11px] font-mono uppercase tracking-wider text-secondary">Error Validasi (MAE)</div>
+                <div class="mt-1 text-xl sm:text-2xl font-bold text-primary tabular-nums tracking-tight">
+                    {% if active_model and active_model.mae_score %}
+                        {% if active_model.mae_score >= 1000000000 %}
+                            Rp {{ (active_model.mae_score / 1000000000)|round(2) }} M
+                        {% elif active_model.mae_score >= 1000000 %}
+                            Rp {{ (active_model.mae_score / 1000000)|round(2) }} Jt
                         {% else %}
-                            <span class="text-xl font-bold text-white">-</span>
+                            {{ active_model.mae_score }}
                         {% endif %}
-                    </div>
-                    <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        {% if active_model and active_model.rmse_score %}
-                            {% if active_model.rmse_score >= 1000000000 %}
-                                RMSE: Rp {{ (active_model.rmse_score / 1000000000)|round(2) }} Miliar
-                            {% elif active_model.rmse_score >= 1000000 %}
-                                RMSE: Rp {{ (active_model.rmse_score / 1000000)|round(2) }} Juta
-                            {% else %}
-                                RMSE: {{ active_model.rmse_score }}
-                            {% endif %}
+                    {% else %}-{% endif %}
+                </div>
+                <div class="mt-1 text-[11px] font-mono text-muted truncate">
+                    {% if active_model and active_model.rmse_score %}
+                        {% if active_model.rmse_score >= 1000000000 %}
+                            RMSE: Rp {{ (active_model.rmse_score / 1000000000)|round(2) }} M
+                        {% elif active_model.rmse_score >= 1000000 %}
+                            RMSE: Rp {{ (active_model.rmse_score / 1000000)|round(2) }} Jt
                         {% else %}
-                            RMSE: -
+                            RMSE: {{ active_model.rmse_score }}
                         {% endif %}
-                    </p>
+                    {% else %}RMSE: -{% endif %}
                 </div>
             </div>
 
-            <!-- Card 3: Inference Latency -->
-            <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
-                <div class="flex items-center justify-between text-xs text-zinc-400 font-mono">
-                    <span>LATENSI INFERENSI</span>
-                    <span class="text-emerald-400 bg-emerald-950/50 border border-emerald-800/80 px-1.5 py-0.5 rounded text-[10px]">NFR &lt; 1.5s</span>
+            <!-- KPI 3: Latensi Inferensi + Sparkline -->
+            <div class="glass-panel rounded-xl p-4 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-secondary">Latensi API</div>
+                    <div class="mt-1 text-xl sm:text-2xl font-bold text-primary tabular-nums tracking-tight">{{ avg_latency }} <span class="text-xs font-normal text-muted">ms</span></div>
+                    <div class="mt-1 text-[11px] font-mono text-emerald-500 truncate">{{ total_predictions }} inferensi · SLA &lt; 1.5s</div>
                 </div>
-                <div class="mt-2.5">
-                    <div class="flex items-baseline space-x-2 font-mono">
-                        <span class="text-2xl font-bold text-white">{{ avg_latency }} ms</span>
-                        <span class="text-xs text-emerald-400 font-normal">avg server</span>
-                    </div>
-                    <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        Total Inferensi: {{ total_predictions }} transaksi
-                    </p>
+                <svg class="w-16 h-9 shrink-0 hidden sm:block text-emerald-500" viewBox="0 0 64 32" fill="none">
+                    <polyline points="2,24 12,18 22,21 32,12 42,16 52,10 62,13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </div>
+
+            <!-- KPI 4: Dataset Aktif + Progress Bar -->
+            <div class="glass-panel rounded-xl p-4 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-mono uppercase tracking-wider text-secondary">Dataset Aktif</span>
+                    <span class="text-[10px] font-mono text-blue-500">{{ ds_ratio }}%</span>
+                </div>
+                <div class="mt-1 text-xl sm:text-2xl font-bold text-primary tabular-nums tracking-tight">
+                    {{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else ("{:,}".format(dataset.total_records) if dataset else '0') }}
+                    <span class="text-xs font-normal text-muted">baris</span>
+                </div>
+                <div class="mt-2 h-1.5 w-full rounded-full bg-slate-500/20 overflow-hidden">
+                    <div class="h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400" style="width: {{ ds_ratio if ds_ratio <= 100 else 100 }}%"></div>
                 </div>
             </div>
 
-            <!-- Card 4: Dataset & DB Scope -->
-            <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
-                <div class="flex items-center justify-between text-xs text-zinc-400 font-mono">
-                    <span>DATASET & SCHEMA</span>
-                    <span class="text-indigo-400 bg-indigo-950/50 border border-indigo-800/80 px-1.5 py-0.5 rounded text-[10px]">POSTGRES</span>
-                </div>
-                <div class="mt-2.5">
-                    <div class="flex items-baseline flex-wrap gap-x-2 font-mono">
-                        <span class="text-xl font-bold text-white">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else ("{:,}".format(dataset.total_records) if dataset else '0') }}</span>
-                        <span class="text-xs text-zinc-400">baris bersih</span>
-                        {% if raw_dataset_rows is defined and raw_dataset_rows > 0 and (raw_dataset_rows != active_dataset_rows or (active_model and active_model.version not in ['v1.0.0', 'v1.0'])) %}
-                        <span class="text-[10px] text-zinc-500">({{ "{:,}".format(raw_dataset_rows) }} mentah)</span>
-                        {% endif %}
-                    </div>
-                    <p class="text-[11px] text-zinc-400 mt-1.5 font-mono">
-                        {{ total_locations }} Wilayah • {{ total_tables if total_tables else 9 }} Tabel Relasional
-                    </p>
-                </div>
-            </div>
-        </div>
+        </section>
 
-        <!-- TWO CHARTS: MODEL BENCHMARK & REGIONAL PRICES -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <!-- Chart 1: ML Model Benchmark -->
-            <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
-                <div class="flex items-center justify-between mb-3 pb-2 border-b border-zinc-800 text-xs">
+        <!-- 2. CHARTS GRID -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+            <!-- Chart Left (7 cols): Market Horizontal Bar -->
+            <div class="lg:col-span-7 min-w-0 glass-panel rounded-xl p-4 sm:p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <div>
-                        <span class="font-semibold text-zinc-200">Komparasi Akurasi Algoritma Regresi</span>
-                        <p class="text-[11px] text-zinc-400">Perbandingan koefisien determinasi (R² Score) model terlatih</p>
+                        <h2 class="text-sm font-semibold text-primary">Statistik Pasar per Wilayah</h2>
+                        <p class="text-[11px] text-secondary">Distribusi rata-rata harga/m² dan jumlah sampel unit ({{ total_locations }} lokasi)</p>
                     </div>
-                    <span class="text-[10px] text-zinc-400 font-mono bg-zinc-800 px-2 py-0.5 rounded">Scikit-Learn</span>
+                    <div class="inline-flex bg-subtle border border-line rounded-lg p-0.5 text-[11px]">
+                        <button type="button" onclick="toggleMarketMetric('sqm')" id="mkt-btn-sqm" class="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium transition">Rp / m²</button>
+                        <button type="button" onclick="toggleMarketMetric('count')" id="mkt-btn-count" class="px-2.5 py-1 rounded-md text-secondary hover:text-primary transition">Jumlah Unit</button>
+                    </div>
                 </div>
-                <div class="h-56">
-                    <canvas id="modelChart"></canvas>
+                <div class="relative h-64 sm:h-72 w-full overflow-hidden">
+                    <canvas id="marketHorizontalChart"></canvas>
                 </div>
             </div>
 
-            <!-- Chart 2: Regional Property Price Distribution -->
-            <div class="bg-zinc-900 rounded-xl p-4 border border-zinc-800 shadow-sm">
-                <div class="flex items-center justify-between mb-3 pb-2 border-b border-zinc-800 text-xs">
+            <!-- Chart Right (5 cols): Switchable Telemetry -->
+            <div class="lg:col-span-5 min-w-0 glass-panel rounded-xl p-4 sm:p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <div>
-                        <span class="font-semibold text-zinc-200">Statistik Harga Properti per Wilayah</span>
-                        <p class="text-[11px] text-zinc-400">Rata-rata nilai transaksi properti per meter persegi (m²)</p>
+                        <h2 id="rightChartTitle" class="text-sm font-semibold text-primary">Tren Latensi API</h2>
+                        <p id="rightChartSub" class="text-[11px] text-secondary">Riwayat latensi inferensi terbaru (ms)</p>
                     </div>
-                    <span class="text-[10px] text-zinc-400 font-mono bg-zinc-800 px-2 py-0.5 rounded">Juta Rp / m²</span>
+                    <div class="inline-flex bg-subtle border border-line rounded-lg p-0.5 text-[11px]">
+                        <button type="button" onclick="switchRightChart('latency')" id="rc-btn-latency" class="px-2 py-1 rounded-md bg-blue-600 text-white font-medium transition">Latensi</button>
+                        <button type="button" onclick="switchRightChart('city')" id="rc-btn-city" class="px-2 py-1 rounded-md text-secondary hover:text-primary transition">Wilayah</button>
+                        <button type="button" onclick="switchRightChart('model')" id="rc-btn-model" class="px-2 py-1 rounded-md text-secondary hover:text-primary transition">Model</button>
+                    </div>
                 </div>
-                <div class="h-56">
-                    <canvas id="priceChart"></canvas>
+                <div id="wrap-right-latency" class="relative h-64 sm:h-72 w-full overflow-hidden">
+                    <canvas id="rightChartLatency"></canvas>
+                </div>
+                <div id="wrap-right-city" class="hidden relative h-64 sm:h-72 w-full overflow-hidden">
+                    <canvas id="rightChartCity"></canvas>
+                </div>
+                <div id="wrap-right-model" class="hidden relative h-64 sm:h-72 w-full overflow-hidden">
+                    <canvas id="rightChartModel"></canvas>
                 </div>
             </div>
-        </div>
 
-        <!-- LIVE INFERENCE WORKBENCH (TEST CONSOLE) -->
-        <div id="live-workbench" class="bg-zinc-900 rounded-xl p-5 border border-zinc-800 shadow-sm">
-            <div class="flex items-center justify-between mb-3 pb-2.5 border-b border-zinc-800">
+        </section>
+
+        <!-- 3. LIVE INFERENCE WORKBENCH -->
+        <section id="live-workbench" class="glass-panel rounded-xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div class="flex items-center space-x-2.5">
-                    <span class="w-6 h-6 rounded bg-blue-950 border border-blue-800 text-blue-400 flex items-center justify-center text-xs">
-                        <i class="fa-solid fa-terminal"></i>
-                    </span>
-                    <div>
-                        <h2 class="text-xs font-bold text-zinc-100 uppercase tracking-wider font-mono">Uji Coba Inferensi Langsung (Live Workbench)</h2>
-                        <p class="text-[11px] text-zinc-400">Simulasikan masukan form spesifikasi fisik untuk menghasilkan estimasi nilai pasar dan merekam ke PostgreSQL</p>
-                    </div>
+                    <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+                    <h2 class="text-sm font-semibold text-primary">Uji Coba Inferensi Langsung (Live Workbench)</h2>
                 </div>
-                <span class="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-2 py-0.5 rounded">
-                    Strict Gate Verified
-                </span>
+                <span class="text-[11px] font-mono text-emerald-500">Strict Gate Verified</span>
             </div>
 
-            <form action="{{ url_for('admin.quick_predict') }}" method="POST" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 pt-1">
+            <form action="{{ url_for('admin.quick_predict') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="col-span-2">
-                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">Kota / Wilayah</label>
-                    <select name="city" id="citySelect" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-blue-500" required>
+                <div>
+                    <label class="block text-secondary mb-1.5">Kota / Wilayah</label>
+                    <select name="city" id="citySelect" class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 text-primary transition" required>
                         <option value="" disabled selected>Pilih Kota / Wilayah...</option>
                         {% for c in cities %}
                             <option value="{{ c }}">{{ c }}</option>
@@ -267,118 +334,116 @@
                     </select>
                 </div>
 
-                <div class="col-span-2 relative">
-                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">Kecamatan (Bisa Dicari / Dropdown)</label>
+                <div class="relative">
+                    <label class="block text-secondary mb-1.5">Kecamatan (Cari / Dropdown)</label>
                     <div class="relative">
-                        <input type="text" 
-                               name="district" 
-                               id="districtInput" 
-                               value="" 
-                               autocomplete="off" 
-                               placeholder="Cari atau pilih kecamatan..." 
-                               class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2.5 py-2 pr-8 text-zinc-200 focus:outline-none focus:border-blue-500" 
+                        <input type="text"
+                               name="district"
+                               id="districtInput"
+                               value=""
+                               autocomplete="off"
+                               placeholder="Cari atau pilih kecamatan..."
+                               class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 pr-8 text-primary placeholder:text-muted transition"
                                required>
-                        <button type="button" 
-                                id="districtToggleBtn" 
-                                class="absolute right-0 top-0 bottom-0 px-2.5 flex items-center text-zinc-500 hover:text-zinc-300 transition"
+                        <button type="button"
+                                id="districtToggleBtn"
+                                class="absolute right-0 top-0 bottom-0 px-2.5 flex items-center text-muted hover:text-primary transition"
                                 title="Buka daftar kecamatan">
                             <i class="fa-solid fa-chevron-down text-[10px] transition-transform duration-200" id="districtChevron"></i>
                         </button>
                     </div>
-                    <!-- Dropdown Options List -->
-                    <div id="districtDropdown" 
-                         class="hidden absolute left-0 right-0 top-full mt-1 max-h-56 overflow-y-auto bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl z-50 divide-y divide-zinc-800/60 font-sans text-xs">
-                        <!-- Diisi otomatis dari Master Location oleh JavaScript -->
+                    <div id="districtDropdown"
+                         class="hidden absolute left-0 right-0 top-full mt-1 max-h-56 overflow-y-auto glass-panel rounded-lg shadow-2xl z-50 divide-y divide-line text-xs">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-secondary mb-1.5">LT (m²)</label>
+                        <input type="number" name="surface_area" value="" placeholder="0" min="1" step="any" class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 font-mono text-primary placeholder:text-muted transition" required>
+                    </div>
+                    <div>
+                        <label class="block text-secondary mb-1.5">LB (m²)</label>
+                        <input type="number" name="building_area" value="" placeholder="0" min="1" step="any" class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 font-mono text-primary placeholder:text-muted transition" required>
                     </div>
                 </div>
 
                 <div>
-                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">Luas Tanah (m²)</label>
-                    <input type="number" name="surface_area" value="" placeholder="0" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
-                </div>
-
-                <div>
-                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">Luas Bangunan (m²)</label>
-                    <input type="number" name="building_area" value="" placeholder="0" min="1" step="any" class="w-full text-xs bg-zinc-950 border border-zinc-700/80 rounded px-2 py-2 text-zinc-200 focus:outline-none focus:border-blue-500 font-mono" required>
-                </div>
-
-                <div>
-                    <label class="block text-[11px] font-mono text-zinc-400 mb-1">KT / KM / Carport</label>
-                    <div class="grid grid-cols-3 gap-1">
-                        <input type="number" name="bed" value="" placeholder="KT" min="0" title="Kamar Tidur" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
-                        <input type="number" name="bath" value="" placeholder="KM" min="0" title="Kamar Mandi" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
-                        <input type="number" name="carport" value="" placeholder="C" min="0" title="Carport" class="w-full text-center text-xs bg-zinc-950 border border-zinc-700/80 rounded py-2 text-zinc-200 font-mono" required>
+                    <label class="block text-secondary mb-1.5">KT / KM / Carport</label>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <input type="number" name="bed" value="" placeholder="KT" min="0" title="Kamar Tidur" class="input-tech w-full h-10 text-center bg-subtle border border-input rounded-lg font-mono text-primary placeholder:text-muted transition" required>
+                        <input type="number" name="bath" value="" placeholder="KM" min="0" title="Kamar Mandi" class="input-tech w-full h-10 text-center bg-subtle border border-input rounded-lg font-mono text-primary placeholder:text-muted transition" required>
+                        <input type="number" name="carport" value="" placeholder="C" min="0" title="Carport" class="input-tech w-full h-10 text-center bg-subtle border border-input rounded-lg font-mono text-primary placeholder:text-muted transition" required>
                     </div>
                 </div>
 
-                <div class="flex items-end">
-                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs py-2 px-3 rounded shadow transition flex items-center justify-center space-x-1.5">
-                        <i class="fa-solid fa-calculator text-xs"></i>
+                <div class="sm:col-span-2 lg:col-span-2 flex items-end">
+                    <button type="submit" class="w-full h-10 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-semibold rounded-lg shadow-[0_4px_16px_rgba(37,99,235,0.35)] transition flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-bolt text-xs"></i>
                         <span>Eksekusi</span>
                     </button>
                 </div>
             </form>
-        </div>
+        </section>
 
-        <!-- DATA TABLES TABBED SYSTEM -->
-        <div class="bg-zinc-900 rounded-xl border border-zinc-800 shadow-sm overflow-hidden">
-            <!-- Tab Headers -->
-            <div class="border-b border-zinc-800 bg-zinc-950/60 px-4 pt-3 flex space-x-4 overflow-x-auto text-xs font-mono">
-                <button onclick="switchTab('predictions')" id="tab-btn-predictions" class="tab-btn pb-2.5 font-semibold border-b-2 border-blue-500 text-blue-400 transition flex items-center space-x-2">
+        <!-- 4. DATA TABLES TABBED SYSTEM -->
+        <section class="glass-panel rounded-xl overflow-hidden">
+            <div class="border-b border-line px-4 flex space-x-5 overflow-x-auto text-xs bg-subtle/40 font-mono">
+                <button type="button" onclick="switchTab('predictions')" id="tab-btn-predictions" class="tab-btn py-3.5 font-semibold border-b-2 border-blue-500 text-primary whitespace-nowrap transition flex items-center space-x-2">
                     <i class="fa-solid fa-list-ul"></i>
                     <span>Telemetri Prediksi ({{ total_predictions }})</span>
                 </button>
-                <button onclick="switchTab('models')" id="tab-btn-models" class="tab-btn pb-2.5 font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition flex items-center space-x-2">
+                <button type="button" onclick="switchTab('models')" id="tab-btn-models" class="tab-btn py-3.5 font-medium border-b-2 border-transparent text-secondary hover:text-primary whitespace-nowrap transition flex items-center space-x-2">
                     <i class="fa-solid fa-server"></i>
                     <span>Model Registry ({{ models|length }})</span>
                 </button>
-                <button onclick="switchTab('locations')" id="tab-btn-locations" class="tab-btn pb-2.5 font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition flex items-center space-x-2">
+                <button type="button" onclick="switchTab('locations')" id="tab-btn-locations" class="tab-btn py-3.5 font-medium border-b-2 border-transparent text-secondary hover:text-primary whitespace-nowrap transition flex items-center space-x-2">
                     <i class="fa-solid fa-map-location-dot"></i>
                     <span>Statistik Pasar ({{ market_stats|length }})</span>
                 </button>
-                <button onclick="switchTab('audits')" id="tab-btn-audits" class="tab-btn pb-2.5 font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition flex items-center space-x-2">
+                <button type="button" onclick="switchTab('audits')" id="tab-btn-audits" class="tab-btn py-3.5 font-medium border-b-2 border-transparent text-secondary hover:text-primary whitespace-nowrap transition flex items-center space-x-2">
                     <i class="fa-solid fa-shield-halved"></i>
                     <span>Audit Trail ({{ audit_logs|length }})</span>
                 </button>
-                <button onclick="switchTab('datasets')" id="tab-btn-datasets" class="tab-btn pb-2.5 font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition flex items-center space-x-2">
+                <button type="button" onclick="switchTab('datasets')" id="tab-btn-datasets" class="tab-btn py-3.5 font-medium border-b-2 border-transparent text-secondary hover:text-primary whitespace-nowrap transition flex items-center space-x-2">
                     <i class="fa-solid fa-database"></i>
                     <span>Dataset Manager ({{ all_datasets|length }})</span>
                 </button>
             </div>
 
             <!-- TAB 1: Prediction Logs -->
-            <div id="tab-content-predictions" class="tab-content overflow-x-auto p-4">
-                <table class="w-full text-left border-collapse text-xs">
+            <div id="tab-content-predictions" class="tab-content overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
                     <thead>
-                        <tr class="text-[11px] uppercase text-zinc-400 border-b border-zinc-800 font-mono">
-                            <th class="pb-2.5 font-medium">Waktu (WIB)</th>
-                            <th class="pb-2.5 font-medium">Wilayah</th>
-                            <th class="pb-2.5 font-medium">Parameter Fisik</th>
-                            <th class="pb-2.5 font-medium">Estimasi Model (Rp)</th>
-                            <th class="pb-2.5 font-medium">Versi</th>
-                            <th class="pb-2.5 font-medium">Latensi</th>
-                            <th class="pb-2.5 font-medium">Client IP</th>
+                        <tr class="text-[11px] uppercase text-muted border-b border-line bg-subtle/50 font-mono">
+                            <th class="py-2.5 px-4 font-medium">Waktu (WIB)</th>
+                            <th class="py-2.5 px-4 font-medium">Wilayah</th>
+                            <th class="py-2.5 px-4 font-medium">Parameter Fisik</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Estimasi Model (Rp)</th>
+                            <th class="py-2.5 px-4 font-medium">Versi</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Latensi</th>
+                            <th class="py-2.5 px-4 font-medium">Client IP</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-zinc-800/60 font-mono text-zinc-300">
+                    <tbody class="divide-y divide-line font-mono tabular-nums">
                         {% for log in prediction_logs %}
-                        <tr class="hover:bg-zinc-800/40 transition">
-                            <td class="py-2.5 text-zinc-400 text-[11px]">{{ log.created_at|wib }}</td>
-                            <td class="py-2.5 font-sans">
-                                <span class="font-semibold text-zinc-200">{{ log.district }}</span>,
-                                <span class="text-zinc-400 text-[11px]">{{ log.city }}</span>
+                        <tr class="hover-bg transition">
+                            <td class="py-2.5 px-4 text-muted text-[11px]">{{ log.created_at|wib }}</td>
+                            <td class="py-2.5 px-4 font-sans">
+                                <span class="font-semibold text-primary">{{ log.district }}</span>,
+                                <span class="text-secondary text-[11px]">{{ log.city }}</span>
                             </td>
-                            <td class="py-2.5 text-[11px]">
+                            <td class="py-2.5 px-4 text-[11px] text-secondary">
                                 LT: {{ log.surface_area }}m² | LB: {{ log.building_area }}m² | {{ log.bed }}KT/{{ log.bath }}KM/{{ log.carport }}C
                             </td>
-                            <td class="py-2.5 font-bold text-blue-400">
+                            <td class="py-2.5 px-4 text-right font-bold text-cyan-500">
                                 Rp {{ "{:,.2f}".format(log.predicted_price) }}
                             </td>
-                            <td class="py-2.5">
-                                <span class="text-[10px] bg-zinc-800 border border-zinc-700 px-1.5 py-0.5 rounded text-zinc-300">{{ log.model_version }}</span>
+                            <td class="py-2.5 px-4">
+                                <span class="text-[10px] bg-subtle border border-line px-1.5 py-0.5 rounded text-secondary">{{ log.model_version }}</span>
                             </td>
-                            <td class="py-2.5 text-emerald-400 font-semibold">{{ log.latency_ms }} ms</td>
-                            <td class="py-2.5 text-zinc-400 text-[11px]">{{ log.client_ip or '127.0.0.1' }}</td>
+                            <td class="py-2.5 px-4 text-right text-emerald-500 font-semibold">{{ log.latency_ms }} ms</td>
+                            <td class="py-2.5 px-4 text-muted text-[11px]">{{ log.client_ip or '127.0.0.1' }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -386,71 +451,71 @@
             </div>
 
             <!-- TAB 2: Model Registry -->
-            <div id="tab-content-models" class="tab-content overflow-x-auto p-4 hidden">
-                <table class="w-full text-left border-collapse text-xs">
+            <div id="tab-content-models" class="tab-content overflow-x-auto hidden">
+                <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
                     <thead>
-                        <tr class="text-[11px] uppercase text-zinc-400 border-b border-zinc-800 font-mono">
-                            <th class="pb-2.5 font-medium">Model Name</th>
-                            <th class="pb-2.5 font-medium">Versi</th>
-                            <th class="pb-2.5 font-medium">Algorithm</th>
-                            <th class="pb-2.5 font-medium">R² Score</th>
-                            <th class="pb-2.5 font-medium">MAE (Rupiah)</th>
-                            <th class="pb-2.5 font-medium">RMSE (Rupiah)</th>
-                            <th class="pb-2.5 font-medium">Status Produksi</th>
-                            <th class="pb-2.5 font-medium">Aksi</th>
+                        <tr class="text-[11px] uppercase text-muted border-b border-line bg-subtle/50 font-mono">
+                            <th class="py-2.5 px-4 font-medium">Model Name</th>
+                            <th class="py-2.5 px-4 font-medium">Versi</th>
+                            <th class="py-2.5 px-4 font-medium">Algorithm</th>
+                            <th class="py-2.5 px-4 font-medium text-right">R² Score</th>
+                            <th class="py-2.5 px-4 font-medium text-right">MAE (Rupiah)</th>
+                            <th class="py-2.5 px-4 font-medium text-right">RMSE (Rupiah)</th>
+                            <th class="py-2.5 px-4 font-medium">Status Produksi</th>
+                            <th class="py-2.5 px-4 font-medium">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-zinc-800/60 font-mono text-zinc-300">
+                    <tbody class="divide-y divide-line font-mono tabular-nums">
                         {% for m in models %}
-                        <tr class="hover:bg-zinc-800/40 transition">
-                            <td class="py-3 font-sans font-semibold text-zinc-100">{{ m.model_name }}</td>
-                            <td class="py-3 text-zinc-400 text-[11px]">{{ m.version }}</td>
-                            <td class="py-3 text-zinc-400">{{ m.algorithm_type }}</td>
-                            <td class="py-3 font-bold text-emerald-400">{{ (m.r2_score * 100)|round(2) }}% ({{ m.r2_score }})</td>
-                            <td class="py-3 text-[11px]">
+                        <tr class="hover-bg transition">
+                            <td class="py-3 px-4 font-sans font-semibold text-primary">{{ m.model_name }}</td>
+                            <td class="py-3 px-4 text-secondary text-[11px]">{{ m.version }}</td>
+                            <td class="py-3 px-4 text-secondary">{{ m.algorithm_type }}</td>
+                            <td class="py-3 px-4 text-right font-bold text-emerald-500">{{ (m.r2_score * 100)|round(2) }}% ({{ m.r2_score }})</td>
+                            <td class="py-3 px-4 text-right text-[11px] text-primary">
                                 {% if m.mae_score >= 1000000 %}
                                     Rp {{ "{:,.0f}".format(m.mae_score) }}
                                 {% else %}
                                     {{ m.mae_score }}
                                 {% endif %}
                             </td>
-                            <td class="py-3 text-[11px] text-zinc-400">
+                            <td class="py-3 px-4 text-right text-[11px] text-secondary">
                                 {% if m.rmse_score >= 1000000 %}
                                     Rp {{ "{:,.0f}".format(m.rmse_score) }}
                                 {% else %}
                                     {{ m.rmse_score }}
                                 {% endif %}
                             </td>
-                            <td class="py-3">
+                            <td class="py-3 px-4">
                                 {% if m.is_active %}
-                                    <span class="inline-flex items-center space-x-1 bg-emerald-950/60 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded text-[10px] font-semibold">
+                                    <span class="inline-flex items-center space-x-1 bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 px-2 py-0.5 rounded text-[10px] font-semibold">
                                         <i class="fa-solid fa-check text-[9px]"></i>
                                         <span>ACTIVE INFERENCE</span>
                                     </span>
                                 {% else %}
-                                    <span class="text-[10px] text-zinc-400 bg-zinc-800 border border-zinc-700 px-2 py-0.5 rounded">STANDBY</span>
+                                    <span class="text-[10px] text-secondary bg-subtle border border-line px-2 py-0.5 rounded">STANDBY</span>
                                 {% endif %}
                             </td>
-                            <td class="py-3">
+                            <td class="py-3 px-4">
                                 <div class="flex items-center space-x-2">
                                     {% if not m.is_active %}
                                         <form action="{{ url_for('admin.switch_model', model_id=m.id) }}" method="POST" class="switch-model-form">
                                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                            <button type="submit" class="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-600 px-2.5 py-1 rounded transition">
+                                            <button type="submit" class="text-[11px] bg-subtle hover:bg-blue-600 text-primary hover:text-white border border-input px-2.5 py-1 rounded transition">
                                                 Aktifkan
                                             </button>
                                         </form>
                                         {% if m.version not in ['v1.0.0', 'v1.0'] %}
                                         <form action="{{ url_for('admin.delete_model', model_id=m.id) }}" method="POST" class="delete-model-form">
                                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                            <button type="button" onclick="openDeleteModal(this.closest('form'), '{{ m.version }}')" class="text-[11px] bg-red-950/60 hover:bg-red-900/80 text-red-400 border border-red-800/80 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model">
+                                            <button type="button" onclick="openDeleteModal(this.closest('form'), '{{ m.version }}')" class="text-[11px] bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white border border-rose-500/30 px-2 py-1 rounded transition flex items-center space-x-1" title="Hapus model">
                                                 <i class="fa-solid fa-trash-can text-[10px]"></i>
                                                 <span>Hapus</span>
                                             </button>
                                         </form>
                                         {% endif %}
                                     {% else %}
-                                        <span class="text-[11px] text-zinc-500 italic">Terpilih</span>
+                                        <span class="text-[11px] text-muted italic">Terpilih</span>
                                     {% endif %}
                                 </div>
                             </td>
@@ -461,31 +526,31 @@
             </div>
 
             <!-- TAB 3: Market Statistics -->
-            <div id="tab-content-locations" class="tab-content overflow-x-auto p-4 hidden">
-                <table class="w-full text-left border-collapse text-xs">
+            <div id="tab-content-locations" class="tab-content overflow-x-auto hidden">
+                <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
                     <thead>
-                        <tr class="text-[11px] uppercase text-zinc-400 border-b border-zinc-800 font-mono">
-                            <th class="pb-2.5 font-medium">Kota / Wilayah</th>
-                            <th class="pb-2.5 font-medium">Rata-Rata Harga (Rp)</th>
-                            <th class="pb-2.5 font-medium">Rata-Rata Harga / m²</th>
-                            <th class="pb-2.5 font-medium">Rata-Rata Luas Tanah</th>
-                            <th class="pb-2.5 font-medium">Rata-Rata Bangunan</th>
-                            <th class="pb-2.5 font-medium">Sampel Properti</th>
+                        <tr class="text-[11px] uppercase text-muted border-b border-line bg-subtle/50 font-mono">
+                            <th class="py-2.5 px-4 font-medium">Kota / Wilayah</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Rata-Rata Harga (Rp)</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Rata-Rata Harga / m²</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Rata-Rata Luas Tanah</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Rata-Rata Bangunan</th>
+                            <th class="py-2.5 px-4 font-medium text-right">Sampel Properti</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-zinc-800/60 font-mono text-zinc-300">
+                    <tbody class="divide-y divide-line font-mono tabular-nums">
                         {% for stat in market_stats %}
-                        <tr class="hover:bg-zinc-800/40 transition">
-                            <td class="py-2.5 font-sans font-semibold text-zinc-100">{{ stat.city }}</td>
-                            <td class="py-2.5 text-blue-400 font-bold">Rp {{ "{:,.2f}".format(stat.avg_price) }}</td>
-                            <td class="py-2.5 text-zinc-300">Rp {{ "{:,.2f}".format(stat.avg_price_per_sqm) }} / m²</td>
-                            <td class="py-2.5 text-zinc-400">{{ stat.avg_surface_area }} m²</td>
-                            <td class="py-2.5 text-zinc-400">{{ stat.avg_building_area }} m²</td>
-                            <td class="py-2.5 text-zinc-200 font-semibold">{{ stat.total_properties }} Unit</td>
+                        <tr class="hover-bg transition">
+                            <td class="py-2.5 px-4 font-sans font-semibold text-primary">{{ stat.city }}</td>
+                            <td class="py-2.5 px-4 text-right text-cyan-500 font-bold">Rp {{ "{:,.2f}".format(stat.avg_price) }}</td>
+                            <td class="py-2.5 px-4 text-right text-primary">Rp {{ "{:,.2f}".format(stat.avg_price_per_sqm) }} / m²</td>
+                            <td class="py-2.5 px-4 text-right text-secondary">{{ stat.avg_surface_area }} m²</td>
+                            <td class="py-2.5 px-4 text-right text-secondary">{{ stat.avg_building_area }} m²</td>
+                            <td class="py-2.5 px-4 text-right text-primary font-semibold">{{ stat.total_properties }} Unit</td>
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="6" class="py-6 text-center text-zinc-500 italic text-xs">
+                            <td colspan="6" class="py-6 text-center text-muted italic text-xs">
                                 Belum ada statistik pasar. Unggah dataset CSV pada tab Dataset Manager untuk menginisiasi data wilayah &amp; pasar.
                             </td>
                         </tr>
@@ -495,27 +560,27 @@
             </div>
 
             <!-- TAB 4: System Audit Trail -->
-            <div id="tab-content-audits" class="tab-content overflow-x-auto p-4 hidden">
-                <table class="w-full text-left border-collapse text-xs">
+            <div id="tab-content-audits" class="tab-content overflow-x-auto hidden">
+                <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
                     <thead>
-                        <tr class="text-[11px] uppercase text-zinc-400 border-b border-zinc-800 font-mono">
-                            <th class="pb-2.5 font-medium">Waktu (WIB)</th>
-                            <th class="pb-2.5 font-medium">Action Type</th>
-                            <th class="pb-2.5 font-medium">Modul</th>
-                            <th class="pb-2.5 font-medium">Deskripsi Operasi</th>
-                            <th class="pb-2.5 font-medium">IP Address</th>
+                        <tr class="text-[11px] uppercase text-muted border-b border-line bg-subtle/50 font-mono">
+                            <th class="py-2.5 px-4 font-medium">Waktu (WIB)</th>
+                            <th class="py-2.5 px-4 font-medium">Action Type</th>
+                            <th class="py-2.5 px-4 font-medium">Modul</th>
+                            <th class="py-2.5 px-4 font-medium">Deskripsi Operasi</th>
+                            <th class="py-2.5 px-4 font-medium">IP Address</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-zinc-800/60 font-mono text-zinc-300">
+                    <tbody class="divide-y divide-line font-mono tabular-nums">
                         {% for audit in audit_logs %}
-                        <tr class="hover:bg-zinc-800/40 transition">
-                            <td class="py-2.5 text-zinc-400 text-[11px]">{{ audit.created_at|wib }}</td>
-                            <td class="py-2.5">
-                                <span class="bg-zinc-800 border border-zinc-700 text-blue-400 px-1.5 py-0.5 rounded text-[10px]">{{ audit.action_type }}</span>
+                        <tr class="hover-bg transition">
+                            <td class="py-2.5 px-4 text-muted text-[11px]">{{ audit.created_at|wib }}</td>
+                            <td class="py-2.5 px-4">
+                                <span class="bg-subtle border border-line text-blue-500 px-1.5 py-0.5 rounded text-[10px]">{{ audit.action_type }}</span>
                             </td>
-                            <td class="py-2.5 text-zinc-400">{{ audit.module_name }}</td>
-                            <td class="py-2.5 font-sans text-zinc-200">{{ audit.description }}</td>
-                            <td class="py-2.5 text-zinc-400 text-[11px]">{{ audit.ip_address or '127.0.0.1' }}</td>
+                            <td class="py-2.5 px-4 text-secondary">{{ audit.module_name }}</td>
+                            <td class="py-2.5 px-4 font-sans text-primary">{{ audit.description }}</td>
+                            <td class="py-2.5 px-4 text-muted text-[11px]">{{ audit.ip_address or '127.0.0.1' }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -523,109 +588,109 @@
             </div>
 
             <!-- TAB 5: Dataset Management & CSV Preview (FR-WEB-03) -->
-            <div id="tab-content-datasets" class="tab-content p-4 space-y-6 hidden">
-                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div id="tab-content-datasets" class="tab-content p-4 sm:p-5 space-y-5 hidden">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
                     <!-- Form Upload CSV -->
-                    <div class="bg-zinc-950/60 p-4 rounded-xl border border-zinc-800">
-                        <div class="flex items-center space-x-2 mb-3 text-xs font-mono text-zinc-300">
-                            <i class="fa-solid fa-cloud-arrow-up text-blue-400"></i>
+                    <div class="bg-subtle p-4 rounded-xl border border-line">
+                        <div class="flex items-center space-x-2 mb-2 text-xs font-mono text-primary">
+                            <i class="fa-solid fa-cloud-arrow-up text-blue-500"></i>
                             <span class="font-bold">UNGGAH DATASET CSV (FR-WEB-03)</span>
                         </div>
-                        <p class="text-xs text-zinc-400 mb-4 font-sans">
-                            Unggah berkas properti baru (misal: <code class="text-zinc-300 bg-zinc-800 px-1 py-0.5 rounded">dataset_properti.csv</code>) untuk memperbarui data latih dan memicu retraining model.
+                        <p class="text-xs text-secondary mb-4">
+                            Unggah berkas properti baru (misal: <code class="text-primary bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded">dataset_properti.csv</code>) untuk memperbarui data latih dan memicu retraining model.
                         </p>
-                        <form id="uploadDatasetForm" action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-4 text-xs font-mono">
+                        <form id="uploadDatasetForm" action="{{ url_for('admin.upload_dataset') }}" method="POST" enctype="multipart/form-data" class="space-y-3 text-xs font-mono">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div>
-                                <label class="block text-zinc-400 mb-1.5 font-sans">Pilih Berkas (.csv):</label>
+                                <label class="block text-secondary mb-1.5 font-sans">Pilih Berkas (.csv):</label>
                                 <input type="file" name="dataset_file" accept=".csv" required
-                                       class="w-full text-zinc-300 bg-zinc-900 border border-zinc-700 rounded-lg p-2 file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700 cursor-pointer">
+                                       class="w-full text-primary bg-transparent border border-input rounded-lg p-2 file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:bg-blue-600/15 file:text-blue-500 hover:file:bg-blue-600/25 cursor-pointer">
                             </div>
                             <input type="hidden" name="combine_mode_submitted" value="1">
-                            <label class="flex items-start space-x-2.5 cursor-pointer select-none font-sans bg-zinc-900/70 border border-zinc-800 rounded-lg p-2.5 hover:border-zinc-700 transition">
+                            <label class="flex items-start space-x-2.5 cursor-pointer select-none font-sans border border-line rounded-lg p-2.5 hover-bg transition">
                                 <input type="checkbox" name="combine_existing" value="true" checked
-                                       class="mt-0.5 rounded bg-zinc-950 border-zinc-600 text-blue-600 focus:ring-blue-500 focus:ring-offset-0">
-                                <span class="text-xs text-zinc-300 leading-snug">
+                                       class="mt-0.5 rounded border-input text-blue-600 focus:ring-blue-500">
+                                <span class="text-xs text-primary leading-snug">
                                     Gabungkan dengan data lama
-                                    <span class="block text-[10px] text-zinc-500 mt-0.5">Jika tidak dicentang, model hanya dilatih dari dataset baru ini.</span>
+                                    <span class="block text-[10px] text-muted mt-0.5">Jika tidak dicentang, model hanya dilatih dari dataset baru ini.</span>
                                 </span>
                             </label>
-                            <button id="uploadSubmitBtn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
+                            <button id="uploadSubmitBtn" type="submit" class="w-full bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-sans font-semibold py-2.5 px-4 rounded-lg transition flex items-center justify-center space-x-2">
                                 <i id="uploadSubmitIcon" class="fa-solid fa-file-import"></i>
-                                <span id="uploadSubmitText">Unggah & Proses Dataset</span>
+                                <span id="uploadSubmitText">Unggah &amp; Proses Dataset</span>
                             </button>
                         </form>
                     </div>
 
                     <!-- Dataset Metadata Ringkasan -->
-                    <div class="lg:col-span-2 bg-zinc-950/60 p-4 rounded-xl border border-zinc-800 flex flex-col justify-between">
+                    <div class="lg:col-span-2 bg-subtle p-4 rounded-xl border border-line flex flex-col justify-between">
                         <div>
-                            <div class="flex items-center justify-between text-xs font-mono text-zinc-300 mb-3">
+                            <div class="flex items-center justify-between text-xs font-mono text-primary mb-3">
                                 <div class="flex items-center space-x-2">
-                                    <i class="fa-solid fa-circle-info text-emerald-400"></i>
+                                    <i class="fa-solid fa-circle-info text-emerald-500"></i>
                                     <span class="font-bold">METADATA DATASET AKTIF</span>
                                 </div>
-                                <span class="bg-emerald-950/60 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded text-[10px] font-semibold">
+                                <span class="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 px-2 py-0.5 rounded text-[10px] font-semibold">
                                     PRIMARY TRAINING DATA
                                 </span>
                             </div>
                             {% if dataset %}
-                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 font-mono text-xs">
-                                <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
-                                    <span class="text-zinc-500 text-[10px] block">NAMA BERKAS</span>
-                                    <span class="text-zinc-200 font-semibold break-all text-[11px] leading-snug block mt-1" title="{{ dataset.file_name }}">{{ dataset.file_name }}</span>
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 font-mono text-xs">
+                                <div class="glass-panel p-3 rounded-lg">
+                                    <span class="text-muted text-[10px] block">NAMA BERKAS</span>
+                                    <span class="text-primary font-semibold break-all text-[11px] leading-snug block mt-1" title="{{ dataset.file_name }}">{{ dataset.file_name }}</span>
                                 </div>
-                                <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
-                                    <span class="text-zinc-500 text-[10px] block">VOLUME BARIS</span>
-                                    <span class="text-emerald-400 font-bold text-sm block mt-1">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else "{:,}".format(dataset.total_records) }} bersih</span>
+                                <div class="glass-panel p-3 rounded-lg">
+                                    <span class="text-muted text-[10px] block">VOLUME BARIS</span>
+                                    <span class="text-emerald-500 font-bold text-sm block mt-1">{{ "{:,}".format(active_dataset_rows) if active_dataset_rows is defined else "{:,}".format(dataset.total_records) }} bersih</span>
                                     {% if raw_dataset_rows is defined and raw_dataset_rows > 0 and (raw_dataset_rows != active_dataset_rows or (active_model and active_model.version not in ['v1.0.0', 'v1.0'])) %}
-                                    <span class="text-zinc-500 text-[10px] block mt-0.5">{{ "{:,}".format(raw_dataset_rows) }} mentah</span>
+                                    <span class="text-muted text-[10px] block mt-0.5">{{ "{:,}".format(raw_dataset_rows) }} mentah</span>
                                     {% endif %}
                                 </div>
-                                <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
-                                    <span class="text-zinc-500 text-[10px] block">UKURAN BERKAS</span>
-                                    <span class="text-blue-400 font-semibold block mt-1">{{ (dataset.file_size_bytes / 1024)|round(1) }} KB</span>
+                                <div class="glass-panel p-3 rounded-lg">
+                                    <span class="text-muted text-[10px] block">UKURAN BERKAS</span>
+                                    <span class="text-cyan-500 font-semibold block mt-1">{{ (dataset.file_size_bytes / 1024)|round(1) }} KB</span>
                                 </div>
-                                <div class="bg-zinc-900 p-3 rounded-lg border border-zinc-800/80">
-                                    <span class="text-zinc-500 text-[10px] block">WAKTU UNGGAH (WIB)</span>
-                                    <span class="text-zinc-400 text-[11px] block mt-1">{{ dataset.created_at|wib('%Y-%m-%d %H:%M') }}</span>
+                                <div class="glass-panel p-3 rounded-lg">
+                                    <span class="text-muted text-[10px] block">WAKTU UNGGAH (WIB)</span>
+                                    <span class="text-secondary text-[11px] block mt-1">{{ dataset.created_at|wib('%Y-%m-%d %H:%M') }}</span>
                                 </div>
                             </div>
                             {% else %}
-                            <p class="text-zinc-400 text-xs italic mt-4">Belum ada dataset yang diunggah.</p>
+                            <p class="text-secondary text-xs italic mt-4">Belum ada dataset yang diunggah.</p>
                             {% endif %}
                         </div>
                     </div>
                 </div>
 
                 <!-- Tabular Preview 10 Baris -->
-                <div class="border border-zinc-800 rounded-xl overflow-hidden bg-zinc-950/40">
-                    <div class="bg-zinc-950/80 px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between text-xs font-mono">
-                        <div class="flex items-center space-x-2 text-zinc-300">
-                            <i class="fa-solid fa-table text-indigo-400"></i>
+                <div class="border border-line rounded-xl overflow-hidden bg-subtle/60">
+                    <div class="px-4 py-2.5 border-b border-line flex items-center justify-between text-xs font-mono">
+                        <div class="flex items-center space-x-2 text-primary">
+                            <i class="fa-solid fa-table text-blue-500"></i>
                             <span class="font-bold">PRATINJAU STRUKTUR DATA TABULAR (10 BARIS PERTAMA)</span>
                         </div>
-                        <span class="text-zinc-500 text-[11px]">Sampel Validasi Kolom Fitur</span>
+                        <span class="text-muted text-[11px] hidden sm:inline">Sampel Validasi Kolom Fitur</span>
                     </div>
-                    <div class="overflow-x-auto p-4">
-                        <table class="w-full text-left border-collapse text-xs">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
                             <thead>
-                                <tr class="text-[11px] uppercase text-zinc-400 border-b border-zinc-800 font-mono">
+                                <tr class="text-[11px] uppercase text-muted border-b border-line font-mono">
                                     {% for h in preview_headers %}
-                                    <th class="pb-2.5 font-medium px-2">{{ h }}</th>
+                                    <th class="py-2.5 px-3 font-medium">{{ h }}</th>
                                     {% endfor %}
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-zinc-800/60 font-mono text-zinc-300">
+                            <tbody class="divide-y divide-line font-mono">
                                 {% for row in preview_rows %}
-                                <tr class="hover:bg-zinc-800/40 transition">
+                                <tr class="hover-bg transition">
                                     {% for cell in row %}
-                                    <td class="py-2.5 px-2 text-[11px] {% if loop.last %}text-blue-400 font-bold{% endif %}">{{ cell }}</td>
+                                    <td class="py-2.5 px-3 text-[11px] {% if loop.last %}text-cyan-500 font-bold{% else %}text-primary{% endif %}">{{ cell }}</td>
                                     {% endfor %}
                                 </tr>
                                 {% else %}
                                 <tr>
-                                    <td colspan="{{ preview_headers|length }}" class="py-6 text-center text-zinc-500 italic text-xs">Belum ada berkas dataset yang tersedia untuk ditampilkan.</td>
+                                    <td colspan="{{ preview_headers|length }}" class="py-6 text-center text-muted italic text-xs">Belum ada berkas dataset yang tersedia untuk ditampilkan.</td>
                                 </tr>
                                 {% endfor %}
                             </tbody>
@@ -633,78 +698,75 @@
                     </div>
                 </div>
             </div>
-        </div>
+        </section>
 
-        <!-- BROADCAST NOTIFIKASI IN-APP (MOBILE) -->
-        <div class="bg-zinc-900 border border-zinc-800 rounded-xl shadow-lg p-5">
-            <div class="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
-                <div class="flex items-center space-x-2 text-xs font-mono text-zinc-200">
-                    <i class="fa-solid fa-bullhorn text-amber-400"></i>
-                    <span class="font-bold">BROADCAST NOTIFIKASI IN-APP (MOBILE)</span>
-                </div>
-                <span class="text-[11px] font-mono text-zinc-500">Kirim pengumuman ke seluruh pengguna aktif</span>
+        <!-- 5. BROADCAST NOTIFIKASI IN-APP + FCM (MOBILE) -->
+        <section class="glass-panel rounded-xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 class="text-sm font-semibold text-primary">Broadcast Notifikasi Mobile (In-App + FCM)</h2>
+                <span class="text-[11px] font-mono text-muted">Firebase Cloud Messaging</span>
             </div>
-            <form action="{{ url_for('admin.broadcast_notification') }}" method="POST" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end text-xs font-mono">
+            <form action="{{ url_for('admin.broadcast_notification') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end text-xs">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="lg:col-span-3">
-                    <label class="block text-zinc-400 mb-1.5 font-sans">Tipe Notifikasi</label>
-                    <select name="notif_type" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-blue-500">
+                    <label class="block text-secondary mb-1.5">Tipe Notifikasi</label>
+                    <select name="notif_type" class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 text-primary transition">
                         <option value="MARKET_UPDATE">MARKET_UPDATE (Pembaruan Pasar)</option>
                         <option value="SYSTEM">SYSTEM (Info Sistem / Model)</option>
                         <option value="MARKET_TREND">MARKET_TREND (Tren Harga)</option>
                     </select>
                 </div>
-                <div class="lg:col-span-4">
-                    <label class="block text-zinc-400 mb-1.5 font-sans">Judul Notifikasi</label>
-                    <input type="text" name="title" minlength="3" maxlength="150" required placeholder="Contoh: Pembaruan Tren Harga DKI Jakarta"
-                           class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-blue-500">
-                </div>
                 <div class="lg:col-span-3">
-                    <label class="block text-zinc-400 mb-1.5 font-sans">Pesan Singkat</label>
-                    <textarea name="message" rows="1" minlength="5" maxlength="1000" required placeholder="Ringkasan informasi untuk pengguna mobile..."
-                              class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-blue-500"></textarea>
+                    <label class="block text-secondary mb-1.5">Judul Notifikasi</label>
+                    <input type="text" name="title" minlength="3" maxlength="150" required placeholder="Contoh: Pembaruan Tren Harga DKI Jakarta"
+                           class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 text-primary placeholder:text-muted transition">
                 </div>
-                <div class="lg:col-span-2">
-                    <button type="submit" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-sans font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center space-x-2">
-                        <i class="fa-solid fa-paper-plane"></i>
+                <div class="sm:col-span-2 lg:col-span-4">
+                    <label class="block text-secondary mb-1.5">Pesan Singkat</label>
+                    <input type="text" name="message" minlength="5" maxlength="1000" required placeholder="Ringkasan informasi untuk pengguna mobile..."
+                           class="input-tech w-full h-10 bg-subtle border border-input rounded-lg px-3 text-primary placeholder:text-muted transition">
+                </div>
+                <div class="sm:col-span-2 lg:col-span-2">
+                    <button type="submit" class="w-full h-10 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg transition flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-paper-plane text-xs"></i>
                         <span>Kirim Broadcast</span>
                     </button>
                 </div>
             </form>
-        </div>
+        </section>
 
     </main>
 
     <!-- FOOTER -->
-    <footer class="bg-zinc-900 border-t border-zinc-800 text-zinc-400 text-xs py-4 mt-8 font-mono">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+    <footer class="glass-panel border-x-0 border-b-0 text-secondary text-xs py-4 mt-6 font-mono relative z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
             <div class="flex items-center space-x-2">
-                <span class="text-zinc-200 font-bold">HousePrice PBL TI-3G</span>
+                <span class="text-primary font-bold">HousePrice PBL TI-3G</span>
                 <span>•</span>
                 <span>Politeknik Negeri Malang</span>
             </div>
-            <div class="text-[11px] text-zinc-400">
-                PostgreSQL Schema: 9 Relational Tables • Strict Gate JWT HS256
+            <div class="text-[11px] text-muted">
+                PostgreSQL Schema: {{ total_tables if total_tables else 9 }} Relational Tables • Strict Gate JWT HS256
             </div>
         </div>
     </footer>
 
     <!-- MODAL KONFIRMASI HAPUS MODEL -->
     <div id="deleteConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm px-4">
-        <div class="bg-zinc-900 border border-zinc-700/80 rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+        <div class="glass-panel rounded-xl max-w-sm w-full p-5 space-y-4">
             <div class="flex items-start space-x-3">
-                <div class="w-9 h-9 rounded-lg bg-rose-950/80 border border-rose-800/80 text-rose-400 flex items-center justify-center shrink-0">
+                <div class="w-9 h-9 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-trash-can text-sm"></i>
                 </div>
                 <div>
-                    <h3 class="text-sm font-semibold text-white">Hapus Model</h3>
-                    <p class="text-xs text-zinc-400 mt-1">
-                        Hapus model <span id="deleteModalVersion" class="font-mono text-zinc-200 font-semibold"></span> beserta artefak dan datasetnya?
+                    <h3 class="text-sm font-semibold text-primary">Hapus Model</h3>
+                    <p class="text-xs text-secondary mt-1">
+                        Hapus model <span id="deleteModalVersion" class="font-mono text-primary font-semibold"></span> beserta artefak dan datasetnya?
                     </p>
                 </div>
             </div>
-            <div class="flex justify-end space-x-2 pt-2 border-t border-zinc-800">
-                <button type="button" onclick="closeDeleteModal()" class="px-3 py-1.5 text-xs rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition">
+            <div class="flex justify-end space-x-2 pt-2 border-t border-line">
+                <button type="button" onclick="closeDeleteModal()" class="px-3 py-1.5 text-xs rounded-lg bg-subtle hover-bg text-secondary border border-input transition">
                     Batal
                 </button>
                 <button type="button" id="confirmDeleteBtn" class="px-3 py-1.5 text-xs rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold transition">
@@ -719,99 +781,251 @@
         function switchTab(tabName) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
             document.querySelectorAll('.tab-btn').forEach(btn => {
-                btn.classList.remove('border-blue-500', 'text-blue-400', 'font-semibold');
-                btn.classList.add('border-transparent', 'text-zinc-400', 'font-medium');
+                btn.classList.remove('border-blue-500', 'text-primary', 'font-semibold');
+                btn.classList.add('border-transparent', 'text-secondary', 'font-medium');
             });
 
             document.getElementById('tab-content-' + tabName).classList.remove('hidden');
             const activeBtn = document.getElementById('tab-btn-' + tabName);
-            activeBtn.classList.remove('border-transparent', 'text-zinc-400', 'font-medium');
-            activeBtn.classList.add('border-blue-500', 'text-blue-400', 'font-semibold');
+            activeBtn.classList.remove('border-transparent', 'text-secondary', 'font-medium');
+            activeBtn.classList.add('border-blue-500', 'text-primary', 'font-semibold');
         }
 
-        // CHART 1: Model Comparison (Dinamis dari Basis Data)
-        const ctxModel = document.getElementById('modelChart').getContext('2d');
+        function switchRightChart(which) {
+            const meta = {
+                latency: ['Tren Latensi API', 'Riwayat latensi inferensi terbaru (ms)'],
+                city: ['Distribusi Kueri Wilayah', 'Proporsi pencarian pengguna per kota'],
+                model: ['Benchmark Model Registry', 'Perbandingan R² Score model terlatih']
+            };
+            document.getElementById('rightChartTitle').textContent = meta[which][0];
+            document.getElementById('rightChartSub').textContent = meta[which][1];
+            ['latency', 'city', 'model'].forEach(k => {
+                const wrap = document.getElementById('wrap-right-' + k);
+                const btn = document.getElementById('rc-btn-' + k);
+                wrap.classList.toggle('hidden', k !== which);
+                btn.className = k === which
+                    ? 'px-2 py-1 rounded-md bg-blue-600 text-white font-medium transition'
+                    : 'px-2 py-1 rounded-md text-secondary hover:text-primary transition';
+            });
+        }
+
+        // THEME SYNC
+        const charts = [];
+        function palette() {
+            const dark = document.documentElement.classList.contains('dark');
+            return {
+                grid: dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.06)',
+                tick: '#64748B',
+                label: dark ? '#CBD5E1' : '#334155',
+                tipBg: dark ? '#0D121E' : '#FFFFFF',
+                tipText: dark ? '#F8FAFC' : '#0F172A',
+                tipBorder: dark ? 'rgba(59,130,246,0.3)' : '#E2E8F0',
+            };
+        }
+
+        function syncTheme() {
+            const dark = document.documentElement.classList.contains('dark');
+            document.getElementById('themeIcon').className = dark ? 'fa-solid fa-sun text-amber-400' : 'fa-solid fa-moon text-slate-700';
+            document.getElementById('themeLabel').textContent = dark ? 'Light' : 'Dark';
+            const p = palette();
+            charts.forEach(c => {
+                if (c.options.scales?.x) {
+                    if (c.options.scales.x.grid) c.options.scales.x.grid.color = p.grid;
+                    if (c.options.scales.x.ticks) c.options.scales.x.ticks.color = p.tick;
+                }
+                if (c.options.scales?.y) {
+                    if (c.options.scales.y.grid) c.options.scales.y.grid.color = p.grid;
+                    if (c.options.scales.y.ticks) c.options.scales.y.ticks.color = c.options.indexAxis === 'y' ? p.label : p.tick;
+                }
+                if (c.options.plugins?.legend?.labels) c.options.plugins.legend.labels.color = p.label;
+                if (c.options.plugins?.tooltip) {
+                    c.options.plugins.tooltip.backgroundColor = p.tipBg;
+                    c.options.plugins.tooltip.titleColor = p.tipText;
+                    c.options.plugins.tooltip.bodyColor = p.tipText;
+                    c.options.plugins.tooltip.borderColor = p.tipBorder;
+                }
+                c.update();
+            });
+        }
+
+        function toggleTheme() {
+            document.documentElement.classList.toggle('dark');
+            localStorage.setItem('hp_admin_theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+            syncTheme();
+        }
+
+        Chart.defaults.font.family = "'JetBrains Mono', monospace";
+        Chart.defaults.font.size = 10;
+        const p = palette();
+
+        // CHART 1: Market Horizontal Bar (Sorted Descending from MarketStatistic)
+        const rawMarket = [
+            {% for s in market_stats %}
+            { city: {{ s.city|tojson }}, price: {{ (s.avg_price_per_sqm / 1000000)|round(1)|tojson }}, count: {{ s.total_properties|tojson }} }{% if not loop.last %},{% endif %}
+            {% endfor %}
+        ].sort((a, b) => b.price - a.price);
+
+        const marketCities = rawMarket.length ? rawMarket.map(x => x.city) : ['Belum Ada Data'];
+        const marketPrices = rawMarket.length ? rawMarket.map(x => x.price) : [0];
+        const marketCounts = rawMarket.length ? rawMarket.map(x => x.count) : [0];
+
+        const ctxMarket = document.getElementById('marketHorizontalChart').getContext('2d');
+        const blueCyanGrad = ctxMarket.createLinearGradient(0, 0, 420, 0);
+        blueCyanGrad.addColorStop(0, '#2563EB');
+        blueCyanGrad.addColorStop(1, '#06B6D4');
+
+        const emeraldGrad = ctxMarket.createLinearGradient(0, 0, 420, 0);
+        emeraldGrad.addColorStop(0, '#059669');
+        emeraldGrad.addColorStop(1, '#34D399');
+
+        const marketChart = new Chart(ctxMarket, {
+            type: 'bar',
+            data: {
+                labels: marketCities,
+                datasets: [{
+                    label: 'Rata-Rata Harga / m² (Juta Rp)',
+                    data: marketPrices,
+                    backgroundColor: blueCyanGrad,
+                    borderRadius: 4,
+                    barThickness: 12
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { left: 6, right: 8 } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { backgroundColor: p.tipBg, titleColor: p.tipText, bodyColor: p.tipText, borderColor: p.tipBorder, borderWidth: 1 }
+                },
+                scales: {
+                    x: { grid: { color: p.grid }, ticks: { color: p.tick, callback: v => 'Rp ' + v + 'Jt' } },
+                    y: { grid: { display: false }, ticks: { color: p.label, font: { family: 'Inter', size: 11 } } }
+                }
+            }
+        });
+        charts.push(marketChart);
+
+        function toggleMarketMetric(mode) {
+            const b1 = document.getElementById('mkt-btn-sqm');
+            const b2 = document.getElementById('mkt-btn-count');
+            if (mode === 'count') {
+                marketChart.data.datasets[0].data = marketCounts;
+                marketChart.data.datasets[0].label = 'Jumlah Sampel Properti (Unit)';
+                marketChart.data.datasets[0].backgroundColor = emeraldGrad;
+                marketChart.options.scales.x.ticks.callback = v => v;
+                b2.className = 'px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium transition';
+                b1.className = 'px-2.5 py-1 rounded-md text-secondary hover:text-primary transition';
+            } else {
+                marketChart.data.datasets[0].data = marketPrices;
+                marketChart.data.datasets[0].label = 'Rata-Rata Harga / m² (Juta Rp)';
+                marketChart.data.datasets[0].backgroundColor = blueCyanGrad;
+                marketChart.options.scales.x.ticks.callback = v => 'Rp ' + v + 'Jt';
+                b1.className = 'px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium transition';
+                b2.className = 'px-2.5 py-1 rounded-md text-secondary hover:text-primary transition';
+            }
+            marketChart.update();
+        }
+
+        // CHART 2A: Inference Latency Trend (PredictionLog Chronological)
+        const latLabels = [{% for log in prediction_logs|reverse %}{{ log.created_at|wib('%H:%M')|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const latData = [{% for log in prediction_logs|reverse %}{{ log.latency_ms|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+
+        const ctxLat = document.getElementById('rightChartLatency').getContext('2d');
+        const latFill = ctxLat.createLinearGradient(0, 0, 0, 240);
+        latFill.addColorStop(0, 'rgba(6, 182, 212, 0.28)');
+        latFill.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
+
+        charts.push(new Chart(ctxLat, {
+            type: 'line',
+            data: {
+                labels: latLabels.length ? latLabels : ['Belum Ada'],
+                datasets: [{
+                    label: 'Latensi (ms)',
+                    data: latData.length ? latData : [0],
+                    borderColor: '#06B6D4',
+                    backgroundColor: latFill,
+                    fill: true,
+                    tension: 0.35,
+                    pointRadius: 2.5,
+                    pointBackgroundColor: '#22D3EE'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { backgroundColor: p.tipBg, titleColor: p.tipText, bodyColor: p.tipText, borderColor: p.tipBorder, borderWidth: 1 }
+                },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: p.tick } },
+                    y: { beginAtZero: true, grid: { color: p.grid }, ticks: { color: p.tick, callback: v => v + 'ms' } }
+                }
+            }
+        }));
+
+        // CHART 2B: City Query Share Doughnut
+        const cityShareLabels = [{% for c in (city_query_stats or []) %}{{ c.city|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const cityShareCounts = [{% for c in (city_query_stats or []) %}{{ c.count|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+
+        charts.push(new Chart(document.getElementById('rightChartCity'), {
+            type: 'doughnut',
+            data: {
+                labels: cityShareLabels.length ? cityShareLabels : ['Belum Ada Data'],
+                datasets: [{
+                    data: cityShareCounts.length ? cityShareCounts : [1],
+                    backgroundColor: ['#3B82F6', '#06B6D4', '#10B981', '#F59E0B', '#6366F1', '#64748B'],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '68%',
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 10, padding: 12, color: p.label, font: { family: 'Inter', size: 11 } } },
+                    tooltip: { backgroundColor: p.tipBg, titleColor: p.tipText, bodyColor: p.tipText, borderColor: p.tipBorder, borderWidth: 1 }
+                }
+            }
+        }));
+
+        // CHART 2C: Model Registry Benchmark
         const modelLabels = [{% for m in models %}{{ (m.model_name ~ ' (' ~ m.version ~ ')')|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
         const modelScores = [{% for m in models %}{{ (m.r2_score * 100)|round(2)|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
-        const modelColors = [{% for m in models %}{{ ("#2563eb" if m.is_active else "#52525b")|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        const modelColors = [{% for m in models %}{{ ("#3B82F6" if m.is_active else "#64748B")|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
 
-        new Chart(ctxModel, {
+        charts.push(new Chart(document.getElementById('rightChartModel'), {
             type: 'bar',
             data: {
                 labels: modelLabels.length ? modelLabels : [{{ (active_model.model_name ~ ' (' ~ active_model.version ~ ')')|tojson if active_model else 'Belum Ada Model'|tojson }}],
                 datasets: [{
                     label: 'Koefisien Determinasi R² (%)',
                     data: modelScores.length ? modelScores : [{{ (active_model.r2_score * 100)|round(2) if active_model else 0 }}],
-                    backgroundColor: modelColors.length ? modelColors : ['#2563eb'],
+                    backgroundColor: modelColors.length ? modelColors : ['#3B82F6'],
                     borderRadius: 4,
-                    barPercentage: 0.35
+                    barThickness: 18
                 }]
             },
             options: {
+                indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
-                scales: {
-                    x: {
-                        grid: { display: false },
-                        ticks: { color: '#a1a1aa', font: { family: 'JetBrains Mono', size: 10 } }
-                    },
-                    y: {
-                        beginAtZero: true,
-                        max: 100,
-                        grid: { color: '#27272a' },
-                        ticks: {
-                            color: '#a1a1aa',
-                            font: { family: 'JetBrains Mono', size: 10 },
-                            callback: v => v + '%'
-                        }
-                    }
-                },
+                layout: { padding: { left: 6, right: 8 } },
                 plugins: {
-                    legend: { display: false }
+                    legend: { display: false },
+                    tooltip: { backgroundColor: p.tipBg, titleColor: p.tipText, bodyColor: p.tipText, borderColor: p.tipBorder, borderWidth: 1 }
+                },
+                scales: {
+                    x: { beginAtZero: true, max: 100, grid: { color: p.grid }, ticks: { color: p.tick, callback: v => v + '%' } },
+                    y: { grid: { display: false }, ticks: { color: p.label, font: { family: 'Inter', size: 11 } } }
                 }
             }
-        });
+        }));
 
-        // CHART 2: Regional Property Price Distribution (Dinamis dari MarketStatistic)
-        const ctxPrice = document.getElementById('priceChart').getContext('2d');
-        const cityLabels = [{% for s in market_stats %}{{ s.city|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
-        const cityPrices = [{% for s in market_stats %}{{ (s.avg_price_per_sqm / 1000000)|round(1)|tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
+        syncTheme();
 
-        new Chart(ctxPrice, {
-            type: 'bar',
-            data: {
-                labels: cityLabels.length ? cityLabels : ['Belum Ada Data'],
-                datasets: [{
-                    label: 'Rata-Rata Harga / m² (Juta Rp)',
-                    data: cityPrices.length ? cityPrices : [0],
-                    backgroundColor: '#3b82f6',
-                    borderRadius: 4,
-                    barPercentage: 0.5
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: {
-                    x: {
-                        grid: { display: false },
-                        ticks: { color: '#a1a1aa', font: { family: 'JetBrains Mono', size: 10 } }
-                    },
-                    y: {
-                        beginAtZero: true,
-                        grid: { color: '#27272a' },
-                        ticks: {
-                            color: '#a1a1aa',
-                            font: { family: 'JetBrains Mono', size: 10 },
-                            callback: v => 'Rp ' + v + 'Jt'
-                        }
-                    }
-                },
-                plugins: {
-                    legend: { display: false }
-                }
-            }
-        });
         // SEARCHABLE DROPDOWN KECAMATAN BERBASIS MASTER LOCATION
         const masterLocations = [
             {% for loc in all_locations %}
@@ -840,7 +1054,7 @@
 
             if (!selectedCity) {
                 const hintItem = document.createElement('div');
-                hintItem.className = 'px-3 py-2 text-zinc-500 italic text-[11px]';
+                hintItem.className = 'px-3 py-2 text-muted italic text-[11px]';
                 hintItem.textContent = 'Pilih kota terlebih dahulu';
                 districtDropdown.appendChild(hintItem);
                 return;
@@ -855,7 +1069,7 @@
 
             if (districts.length === 0) {
                 const emptyItem = document.createElement('div');
-                emptyItem.className = 'px-3 py-2 text-zinc-500 italic text-[11px]';
+                emptyItem.className = 'px-3 py-2 text-muted italic text-[11px]';
                 emptyItem.textContent = 'Kecamatan tidak ditemukan';
                 districtDropdown.appendChild(emptyItem);
                 return;
@@ -863,14 +1077,14 @@
 
             districts.forEach(dist => {
                 const item = document.createElement('div');
-                item.className = 'px-3 py-2 cursor-pointer hover:bg-blue-600/20 hover:text-blue-300 text-zinc-200 text-xs transition flex items-center justify-between';
+                item.className = 'px-3 py-2 cursor-pointer hover-bg text-primary text-xs transition flex items-center justify-between';
                 if (dist.toLowerCase() === districtInput.value.trim().toLowerCase()) {
-                    item.classList.add('bg-zinc-800', 'text-blue-400', 'font-semibold');
+                    item.classList.add('bg-blue-600/15', 'text-blue-500', 'font-semibold');
                 }
                 const distSpan = document.createElement('span');
                 distSpan.textContent = dist;
                 const citySpan = document.createElement('span');
-                citySpan.className = 'text-[10px] text-zinc-500 font-mono';
+                citySpan.className = 'text-[10px] text-muted font-mono';
                 citySpan.textContent = selectedCity;
                 item.appendChild(distSpan);
                 item.appendChild(citySpan);
